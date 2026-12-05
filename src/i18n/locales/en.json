@@ -9,6 +9,8 @@
     "mechanism": "Study Tracks",
     "register": "Register",
     "joinNow": "Join Now",
+    "studentLogin": "Student login",
+    "teacherLogin": "Teacher login",
     "menu": "Menu"
   },
   "common": {

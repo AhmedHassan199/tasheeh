@@ -6,6 +6,8 @@ import { Logo } from './Logo.jsx';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { LanguageToggle } from './LanguageToggle.jsx';
 
+const PORTAL = 'https://admin.tasheehacademy.cloud';
+
 const linkKeys = [
   { href: '#home',      key: 'home' },
   { href: '#teachers',  key: 'teachers' },
@@ -108,6 +110,12 @@ export function Navbar() {
           </ul>
 
           <div className="flex items-center gap-2">
+            <a href={`${PORTAL}/student/login`} className="hidden xl:inline text-xs font-bold text-ink-700 dark:text-ink-200 hover:text-flame-500 whitespace-nowrap">
+              {t('nav.studentLogin')}
+            </a>
+            <a href={`${PORTAL}/teacher/login`} className="hidden xl:inline text-xs font-bold text-ink-700 dark:text-ink-200 hover:text-flame-500 whitespace-nowrap">
+              {t('nav.teacherLogin')}
+            </a>
             <LanguageToggle className="hidden sm:inline-flex" />
             <ThemeToggle />
             <a
@@ -187,6 +195,15 @@ export function Navbar() {
                   })}
                 </ul>
               </nav>
+
+              <div className="px-5 pb-3 flex flex-col gap-2">
+                <a href={`${PORTAL}/student/login`} className="rounded-2xl border border-ink-900/10 dark:border-ink-100/15 px-4 py-3 text-base font-extrabold text-ink-800 dark:text-ink-100">
+                  {t('nav.studentLogin')}
+                </a>
+                <a href={`${PORTAL}/teacher/login`} className="rounded-2xl border border-ink-900/10 dark:border-ink-100/15 px-4 py-3 text-base font-extrabold text-ink-800 dark:text-ink-100">
+                  {t('nav.teacherLogin')}
+                </a>
+              </div>
 
               {/* أدوات سفلية */}
               <div className="mt-2 px-5 pb-6 pt-3 border-t border-ink-900/10 dark:border-ink-100/10 flex items-center justify-between gap-3">
