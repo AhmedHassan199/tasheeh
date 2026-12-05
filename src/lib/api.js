@@ -45,19 +45,29 @@ export const api = {
   features:     (opts) => getJson('/features',      opts),
   services:     (opts) => getJson('/services',      opts),
 
-  /** إرسال طلب تسجيل جديد. ترجع true عند النجاح. */
+  /**
+   * إرسال طلب تسجيل جديد.
+   * ترجع { ok, status, errors }:
+   *  - ok: true عند 201/200
+   *  - status: كود HTTP، أو 0 عند فشل الشبكة أو لو الـ API غير مُهيَّأ
+   *  - errors: أخطاء التحقق (422) كما يرجعها Laravel، أو null
+   */
   async sendLead(payload) {
-    if (!API_BASE) return false;
+    if (!API_BASE) return { ok: false, status: 0, errors: null };
     try {
       const res = await fetch(`${API_BASE}/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
       });
-      return res.ok;
+      let errors = null;
+      if (res.status === 422) {
+        try { errors = (await res.json())?.errors ?? null; } catch (_e) { /* body غير JSON */ }
+      }
+      return { ok: res.ok, status: res.status, errors };
     } catch (e) {
       console.warn('[api] /leads →', e.message);
-      return false;
+      return { ok: false, status: 0, errors: null };
     }
   },
 };

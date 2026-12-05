@@ -18,6 +18,32 @@ import { api, apiEnabled } from '../lib/api.js';
 // Legacy fallback (Google Apps Script). نُفضّل الـ Laravel API لو متاح.
 const LEGACY_ENDPOINT = import.meta.env.VITE_REGISTRATION_ENDPOINT || '';
 
+async function sendLegacy(payload) {
+  await fetch(LEGACY_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload),
+  });
+}
+
+// ترجمة أخطاء التحقق (422) من Laravel إلى رسالة عربية مقروءة.
+const LEAD_FIELD_AR = {
+  name: 'الاسم', email: 'البريد الإلكتروني', phone: 'رقم الهاتف', country: 'الدولة',
+  age: 'السن', plan: 'الباقة', track: 'المسار', scripts: 'الخط', path: 'مستوى الالتزام',
+  'meta.priorSamples': 'صور الخط',
+};
+function leadErrorMessage(errors) {
+  const keys = Object.keys(errors || {});
+  if (!keys.length) return 'البيانات المُدخلة غير صحيحة، يُرجى مراجعتها والمحاولة مرة أخرى.';
+  const names = [...new Set(keys.map((k) => {
+    const hit = Object.keys(LEAD_FIELD_AR).find((f) => k === f || k.startsWith(f + '.'));
+    return hit ? LEAD_FIELD_AR[hit] : null;
+  }))].filter(Boolean);
+  return names.length
+    ? `يُرجى مراجعة الحقول التالية: ${names.join('، ')}.`
+    : 'البيانات المُدخلة غير صحيحة، يُرجى مراجعتها والمحاولة مرة أخرى.';
+}
+
 const computeAge = (birthYear) => {
   const y = parseInt(birthYear, 10);
   if (!y) return null;
@@ -99,6 +125,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
   const [stepIdx, setStepIdx] = useState(0);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState('idle'); // idle | submitting | done | error
+  const [submitError, setSubmitError] = useState('');
 
   const steps = useMemo(
     () => buildSteps(values),
@@ -209,6 +236,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
     if (Object.keys(errs).length) return;
 
     setStatus('submitting');
+    setSubmitError('');
     const country = findCountry(values.country);
     const payload = {
       filter: values.filter,
@@ -262,14 +290,26 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
             submittedAt:       payload.submittedAt,
           },
         };
-        const ok = await api.sendLead(apiPayload);
-        if (!ok) throw new Error('lead-failed');
+        const res = await api.sendLead(apiPayload);
+        if (!res.ok) {
+          // 422 = بيانات غير صالحة: نعرض السبب بالعربية ولا نكرر الإرسال.
+          if (res.status === 422) {
+            setSubmitError(leadErrorMessage(res.errors));
+            setStatus('error');
+            return;
+          }
+          // 429 = محاولات كثيرة: الانتظار أفضل من تكرار الإرسال.
+          if (res.status === 429) {
+            setSubmitError('محاولات كثيرة في وقت قصير، يُرجى الانتظار دقيقة ثم المحاولة مرة أخرى.');
+            setStatus('error');
+            return;
+          }
+          // فشل الشبكة أو خطأ سيرفر: نرجع للمسار القديم (Apps Script) إن وُجد.
+          if (!LEGACY_ENDPOINT) throw new Error('lead-failed');
+          await sendLegacy(payload);
+        }
       } else if (LEGACY_ENDPOINT) {
-        await fetch(LEGACY_ENDPOINT, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload),
-        });
+        await sendLegacy(payload);
       } else {
         await new Promise((r) => setTimeout(r, 900));
       }
@@ -375,7 +415,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                     {status === 'error' && (
                       <div className="mt-4 flex items-center gap-2 rounded-xl border border-flame-500/40 bg-flame-500/10 px-4 py-3 text-flame-700 dark:text-flame-300">
                         <AlertTriangle size={16} />
-                        {t('register.errors.submitFailed')}
+                        {submitError || t('register.errors.submitFailed')}
                       </div>
                     )}
 
