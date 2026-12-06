@@ -91,7 +91,7 @@ export function Navbar() {
           <ul className="hidden lg:flex items-center gap-1 flex-1 justify-center">
             {linkKeys.map((link) => {
               const id = link.href.slice(1);
-              const active = activeId === id;
+              const active = onHome && activeId === id;
               return (
                 <li key={link.href}>
                   <a
@@ -179,7 +179,7 @@ export function Navbar() {
                 <ul className="space-y-1">
                   {linkKeys.map((link) => {
                     const id = link.href.slice(1);
-                    const active = activeId === id;
+                    const active = onHome && activeId === id;
                     return (
                       <li key={link.href}>
                         <a
