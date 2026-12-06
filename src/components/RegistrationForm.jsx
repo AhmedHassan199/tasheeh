@@ -25,7 +25,7 @@ const computeAge = (birthYear) => {
   return age > 0 && age < 130 ? age : null;
 };
 
-const TRACK_IDS = ['recorded', 'live', 'intensive'];
+const TRACK_IDS = ['recorded', 'live'];
 const TRACK_ICONS = { recorded: Mic, live: Video, intensive: Zap, foundation: Sprout };
 
 // ٤ أهداف (بدل ٦ سابقًا). كل هدف إما يحدّد المسار مباشرة أو يفتح سؤالًا تابعًا.
@@ -34,7 +34,6 @@ const TRACK_ICONS = { recorded: Mic, live: Video, intensive: Zap, foundation: Sp
 //   hobby     → سؤال «مدة التعلم» (طويلة → اختيار recorded/live ، قصيرة → intensive)
 //   master    → اختيار recorded/live + إيضاح فرق السعر
 const GOALS = [
-  { id: 'intensive', icon: Rocket },
   { id: 'hobby',     icon: Heart },
   { id: 'master',    icon: Award },
 ];
@@ -44,8 +43,7 @@ function buildSteps(v) {
   const s = [];
 
   s.push('goal');
-  if (v.goal === 'hobby')  s.push('hobbyDuration');
-  if (v.goal === 'master' || (v.goal === 'hobby' && v.hobbyDuration === 'long')) {
+  if (v.goal === 'master' || v.goal === 'hobby') {
     s.push('trackChoice');
   }
 
@@ -122,9 +120,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
     },
     presetService(serviceId) {
       if (!TRACK_IDS.includes(serviceId)) return;
-      const goal =
-        serviceId === 'foundation' ? 'scratch' :
-        serviceId === 'intensive'  ? 'intensive' : 'master';
+      const goal = 'master';
       const next = { ...values, filter: 'art', goal, track: serviceId };
       setValues(next);
       const nextSteps = buildSteps(next);
@@ -541,7 +537,6 @@ function StepGoal({ values, update }) {
   const pick = (g) => {
     // mapping → track
     if (g.id === 'scratch')   update({ goal: g.id, track: 'foundation', hobbyDuration: '', scripts: [] });
-    else if (g.id === 'intensive') update({ goal: g.id, track: 'intensive', hobbyDuration: '', scripts: [] });
     else if (g.id === 'hobby')     update({ goal: g.id, track: '', hobbyDuration: '', scripts: [] });
     else if (g.id === 'master')    update({ goal: g.id, track: '', hobbyDuration: '', scripts: [] });
   };
@@ -577,13 +572,6 @@ function StepHobbyDuration({ values, update }) {
           desc={t('register.hobbyDuration.long.desc')}
           active={values.hobbyDuration === 'long'}
           onClick={() => update({ hobbyDuration: 'long', track: '' })}
-        />
-        <ChoiceCard
-          icon={Rocket}
-          title={t('register.hobbyDuration.short.title')}
-          desc={t('register.hobbyDuration.short.desc')}
-          active={values.hobbyDuration === 'short'}
-          onClick={() => update({ hobbyDuration: 'short', track: 'intensive' })}
         />
       </div>
     </>

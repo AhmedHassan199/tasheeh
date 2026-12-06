@@ -21,7 +21,7 @@ const STYLE_BY_CODE = {
   foundation: { icon: Sprout, accent: 'from-flame-300/15 to-flame-300/0' },
 };
 
-const FALLBACK_CODES = ['recorded', 'live', 'intensive'];
+const FALLBACK_CODES = ['recorded', 'live'];
 
 const styleFor = (code) => STYLE_BY_CODE[code] || { icon: Sparkles, accent: 'from-flame-500/15 to-flame-500/0' };
 
