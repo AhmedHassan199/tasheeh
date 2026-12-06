@@ -1,101 +1,75 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { Mail, MessageCircle, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Mail, MessageCircle, ArrowLeft } from 'lucide-react';
 
 const EMAIL = 'tasheeh.online@gmail.com';
 const WHATSAPP = '201013727568';
 
-const CONTENT = {
-  ar: {
-    eyebrow: 'أكاديمية تصحيح',
-    title: 'سياسة الخصوصية',
-    updated: 'آخر تحديث: ديسمبر ٢٠٢٦',
-    intro: 'خصوصيتك مهمة عندنا. الصفحة دي بتوضح إيه البيانات اللي بنجمعها، وبنستخدمها في إيه، ومين يقدر يشوفها.',
-    sections: [
-      {
-        title: 'البيانات اللي بنجمعها',
-        body: 'الاسم، البريد الإلكتروني، رقم الواتساب، بيانات التسجيل والدراسة (الكورس والمواعيد)، وبيانات المدفوعات: المبلغ وتاريخ الدفع ووسيلة الدفع.',
-      },
-      {
-        title: 'بنستخدمها في إيه',
-        body: 'الاستخدام الداخلي لأكاديمية تصحيح فقط: تسجيل الطالب، تنظيم الدراسة والمتابعة، متابعة المدفوعات، والتواصل معاك بخصوص دراستك.',
-      },
-      {
-        title: 'المشاركة مع الآخرين',
-        body: 'مفيش بيع ولا مشاركة لبياناتك مع أي طرف تالت لأي غرض، إلا في حالة طلب قانوني ملزم.',
-      },
-      {
-        title: 'المدفوعات',
-        body: 'بنحتفظ بالمبلغ وتاريخ الدفع ووسيلة الدفع فقط. مش بنحتفظ بأرقام كروت ولا ببيانات دخول حساباتك البنكية.',
-      },
-      {
-        title: 'الأمان',
-        body: 'البيانات محفوظة على سيرفرات الأكاديمية، والوصول ليها مقصور على الإدارة المخوّلة.',
-      },
-      {
-        title: 'حقوقك',
-        body: 'تقدر تطلب تعديل بياناتك أو حذفها في أي وقت، بالتواصل معانا على البيانات اللي تحت.',
-      },
-    ],
-    contactTitle: 'للتواصل',
-    contactBody: 'لأي سؤال عن بياناتك أو طلب تعديل أو حذف:',
-    emailLabel: 'البريد الإلكتروني',
-    whatsappLabel: 'واتساب',
-    back: 'رجوع للصفحة الرئيسية',
-    docTitle: 'سياسة الخصوصية · أكاديمية تصحيح',
+const SECTIONS = [
+  {
+    title: '1. مقدمة ونطاق التطبيق',
+    body: 'تُولي أكاديمية تصحيح أهميةً قصوى لخصوصية زوارها ومتدربيها، وتلتزم بحماية بياناتهم الشخصية وفق أعلى معايير الأمان والسرية. توضّح هذه السياسة آلية جمع المعلومات الشخصية ومعالجتها وحمايتها عند تصفحك للموقع الإلكتروني، أو إنشاء حساب، أو التسجيل في البرامج والدورات التدريبية المقدّمة عبر المنصة.',
   },
-  en: {
-    eyebrow: 'Tasheeh Academy',
-    title: 'Privacy Policy',
-    updated: 'Last updated: December 2026',
-    intro: 'Your privacy matters to us. This page explains what data we collect, what we use it for, and who can see it.',
-    sections: [
-      {
-        title: 'Data we collect',
-        body: 'Name, email address, WhatsApp number, enrollment and study details (course and schedule), and payment details: amount, payment date and payment method.',
-      },
-      {
-        title: 'What we use it for',
-        body: 'Internal use by Tasheeh Academy only: student enrollment, running and following up on studies, tracking payments, and contacting you about your study.',
-      },
-      {
-        title: 'Sharing',
-        body: 'We do not sell or share your data with any third party for any purpose, except where legally required.',
-      },
-      {
-        title: 'Payments',
-        body: 'We keep only the amount, payment date and payment method. We never store card numbers or your bank login details.',
-      },
-      {
-        title: 'Security',
-        body: 'Data is stored on the academy servers, and access is limited to authorized administration.',
-      },
-      {
-        title: 'Your rights',
-        body: 'You can ask us to correct or delete your data at any time using the contact details below.',
-      },
+  {
+    title: '2. البيانات التي نقوم بجمعها',
+    body: 'لضمان تقديم تجربة تعليمية متكاملة وموثوقة، قد تقوم الأكاديمية بجمع الفئات التالية من البيانات:',
+    items: [
+      'بيانات الهوية والتواصل: الاسم الكامل، وعنوان البريد الإلكتروني، ورقم الهاتف، وأي بيانات أخرى تقدّمها طوعًا عند التسجيل أو التواصل معنا.',
+      'البيانات الأكاديمية: سجل الاشتراكات والدورات المسجّلة، وبيانات الحضور والحصص، والملفات والتسجيلات المرئية المرتبطة بها.',
+      'بيانات المعاملات المالية: المبلغ والتاريخ ووسيلة التحويل التي استُخدمت فعليًا (التحويل البنكي أو المحافظ الإلكترونية). ولا تحتفظ الأكاديمية بأرقام البطاقات البنكية على خوادمها.',
+      'البيانات التقنية: عنوان بروتوكول الإنترنت (IP)، ونوع المتصفح ونظام التشغيل، وبيانات الجلسات لتحسين استقرار المنصة وأدائها.',
     ],
-    contactTitle: 'Contact',
-    contactBody: 'For any question about your data, or to request a correction or deletion:',
-    emailLabel: 'Email',
-    whatsappLabel: 'WhatsApp',
-    back: 'Back to home',
-    docTitle: 'Privacy Policy · Tasheeh Academy',
   },
-};
+  {
+    title: '3. أغراض استخدام البيانات',
+    body: 'تُستخدم البيانات التي نجمعها حصريًا للأغراض المشروعة التالية:',
+    items: [
+      'إنشاء الحسابات الشخصية وإدارتها، وتمكين المتدربين من الوصول إلى المحتوى التعليمي ومتابعة حصصهم.',
+      'تطوير المناهج التدريبية وتحسين جودة الخدمات وتجربة الاستخدام داخل المنصة.',
+      'إرسال الإشعارات الأكاديمية والإدارية المتعلقة بالدورات، والرد على الاستفسارات وطلبات الدعم الفني.',
+      'حماية أمن المنصة ومنع أي محاولات اختراق أو استخدام غير مشروع، والامتثال للمتطلبات القانونية والتنظيمية.',
+    ],
+  },
+  {
+    title: '4. حماية البيانات وأمن المعلومات',
+    body: 'تُطبّق أكاديمية تصحيح إجراءات تقنية وتنظيمية صارمة لحماية بيانات المستخدمين من الوصول غير المصرح به أو التعديل أو الإفصاح أو الفقدان، ويشمل ذلك استخدام بروتوكولات التشفير الحديثة وتقييد صلاحيات الاطلاع على البيانات ضمن نطاق فريق العمل المختص فقط.',
+  },
+  {
+    title: '5. مشاركة البيانات مع أطراف ثالثة',
+    body: 'تلتزم الأكاديمية بعدم بيع أو تأجير أو المتاجرة ببياناتك الشخصية لأي جهة خارجية تحت أي ظرف. ولا تتم مشاركة أي بيانات إلا في أضيق الحدود الضرورية مع مزودي الخدمات التقنية الموثوقين (كخدمات الاستضافة) لتشغيل المنصة بكفاءة، أو استجابةً لمتطلب قانوني أو قضائي ملزم.',
+  },
+  {
+    title: '6. ملفات تعريف الارتباط (Cookies)',
+    body: 'تستخدم المنصة ملفات تعريف الارتباط لتحسين سرعة التصفح، وحفظ تفضيلات تسجيل الدخول، وتحليل مؤشرات الأداء العام للموقع. يمكنك التحكم في إعدادات هذه الملفات أو تعطيلها في أي وقت من خلال إعدادات متصفحك، مع العلم أن تعطيلها قد يؤثر على عمل بعض خصائص المنصة.',
+  },
+  {
+    title: '7. حقوق المستخدم',
+    body: 'يكفل لك استخدام المنصة الحقوق التالية فيما يتعلق ببياناتك الشخصية:',
+    items: [
+      'طلب الاطلاع على بياناتك الشخصية المسجّلة لدينا أو الحصول على نسخة منها.',
+      'طلب تصحيح أو تحديث أي بيانات غير دقيقة أو غير مكتملة.',
+      'طلب حذف حسابك وبياناتك الشخصية من سجلاتنا، ما لم يكن الاحتفاظ بها مطلوبًا بموجب التزام نظامي أو تعاقدي قائم.',
+    ],
+  },
+  {
+    title: '8. التعديلات على سياسة الخصوصية والتواصل معنا',
+    body: 'تحتفظ أكاديمية تصحيح بحق تحديث هذه السياسة أو تعديلها متى دعت الحاجة لمواكبة التطورات التقنية أو التنظيمية، ويُعد استمرارك في استخدام المنصة بعد نشر التحديثات موافقةً ضمنية عليها. لأي استفسارات أو طلبات تتعلق بالخصوصية، يُرجى التواصل معنا عبر قنوات الاتصال الرسمية المعتمدة في الموقع.',
+  },
+];
 
 export function PrivacyPage() {
   const { i18n } = useTranslation();
   const isAr = (i18n?.language || 'ar').startsWith('ar');
-  const c = isAr ? CONTENT.ar : CONTENT.en;
-  const Arrow = isAr ? ArrowLeft : ArrowRight;
+  const docTitle = isAr
+    ? 'سياسة الخصوصية · أكاديمية تصحيح'
+    : 'Privacy Policy · Tasheeh Academy';
 
   useEffect(() => {
     const previous = document.title;
-    document.title = c.docTitle;
+    document.title = docTitle;
     return () => { document.title = previous; };
-  }, [c.docTitle]);
+  }, [docTitle]);
 
   return (
     <div className="relative overflow-hidden bg-paper-texture pt-24 sm:pt-28">
@@ -106,32 +80,44 @@ export function PrivacyPage() {
           transition={{ duration: 0.6 }}
           className="text-center"
         >
-          <span className="eyebrow">{c.eyebrow}</span>
-          <h1 className="section-title mt-5 text-balance">{c.title}</h1>
-          <p className="mt-4 text-sm font-bold text-ink-600/70 dark:text-ink-300/70">{c.updated}</p>
+          <span className="eyebrow">أكاديمية تصحيح</span>
+          <h1 className="section-title mt-5 text-balance">سياسة الخصوصية</h1>
+          <p className="mt-4 text-sm font-bold text-ink-600/70 dark:text-ink-300/70">آخر تحديث: ديسمبر ٢٠٢٦</p>
         </motion.div>
 
-        <p className="mt-9 text-lg leading-relaxed text-ink-700/85 dark:text-ink-200/85">{c.intro}</p>
-
         <div className="mt-10 space-y-4">
-          {c.sections.map((s, i) => (
+          {SECTIONS.map((s, i) => (
             <motion.section
               key={s.title}
               initial={{ opacity: 0, y: 18 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: '-60px' }}
-              transition={{ duration: 0.5, delay: i * 0.04 }}
+              transition={{ duration: 0.5, delay: Math.min(i, 4) * 0.04 }}
               className="rounded-3xl border border-ink-900/10 bg-white/60 p-6 shadow-soft backdrop-blur-sm dark:border-ink-100/10 dark:bg-ink-900/40 sm:p-7"
             >
               <h2 className="text-lg font-extrabold text-ink-900 dark:text-ink-50">{s.title}</h2>
-              <p className="mt-3 leading-relaxed text-ink-700/85 dark:text-ink-200/80">{s.body}</p>
+              {s.body && (
+                <p className="mt-3 leading-relaxed text-ink-700/85 dark:text-ink-200/80">{s.body}</p>
+              )}
+              {s.items && (
+                <ul className="mt-4 space-y-2.5">
+                  {s.items.map((item) => (
+                    <li key={item} className="flex gap-2.5 leading-relaxed text-ink-700/85 dark:text-ink-200/80">
+                      <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-flame-500" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </motion.section>
           ))}
         </div>
 
         <section className="mt-8 rounded-3xl border border-flame-500/25 bg-flame-50/60 p-6 shadow-soft dark:border-flame-500/25 dark:bg-flame-950/30 sm:p-7">
-          <h2 className="text-lg font-extrabold text-ink-900 dark:text-ink-50">{c.contactTitle}</h2>
-          <p className="mt-3 leading-relaxed text-ink-700/85 dark:text-ink-200/80">{c.contactBody}</p>
+          <h2 className="text-lg font-extrabold text-ink-900 dark:text-ink-50">للتواصل</h2>
+          <p className="mt-3 leading-relaxed text-ink-700/85 dark:text-ink-200/80">
+            لأي استفسار أو طلب يتعلق ببياناتك بالتعديل أو الحذف:
+          </p>
           <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <a
               href={`mailto:${EMAIL}`}
@@ -153,8 +139,8 @@ export function PrivacyPage() {
         </section>
 
         <a href="/" className="mt-10 inline-flex items-center gap-2 text-sm font-extrabold text-flame-600 hover:text-flame-500 dark:text-flame-400">
-          <Arrow size={16} />
-          {c.back}
+          <ArrowLeft size={16} />
+          العودة إلى الصفحة الرئيسية
         </a>
       </div>
     </div>
