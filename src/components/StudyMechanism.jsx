@@ -23,6 +23,23 @@ const STYLE_BY_CODE = {
 
 const FALLBACK_CODES = ['recorded', 'live'];
 
+// كارتان أو أقل: شبكة عادية — عمود واحد على الموبايل وكارتان جنب بعض على الشاشة الكبيرة.
+// أكثر من كارتين: شريط سحب أفقى على الموبايل كما كان.
+function CardsRow({ count, children }) {
+  if (count <= 2) {
+    return (
+      <div className={`mt-14 grid gap-5 ${count === 2 ? 'lg:grid-cols-2 lg:max-w-5xl lg:mx-auto' : ''}`}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <HorizontalSlider className="mt-14 lg:grid lg:grid-cols-3 lg:gap-5 lg:overflow-visible lg:px-0 lg:mx-0 lg:pb-0 lg:snap-none">
+      {children}
+    </HorizontalSlider>
+  );
+}
+
 const styleFor = (code) => STYLE_BY_CODE[code] || { icon: Sparkles, accent: 'from-flame-500/15 to-flame-500/0' };
 
 const useServices = () => {
@@ -90,8 +107,8 @@ export function StudyMechanism({ onPickService }) {
           </div>
         </motion.div>
 
-        {/* Service cards — single row on mobile, 4-up grid on desktop */}
-        <HorizontalSlider className="mt-14 lg:grid lg:grid-cols-4 lg:gap-5 lg:overflow-visible lg:px-0 lg:mx-0 lg:pb-0 lg:snap-none">
+        {/* Service cards — single row on mobile, one column per card on desktop */}
+        <CardsRow count={services.length}>
           {services.map((s, i) => {
             const { icon: Icon, accent } = styleFor(s.code);
             return (
@@ -130,7 +147,7 @@ export function StudyMechanism({ onPickService }) {
               </motion.button>
             );
           })}
-        </HorizontalSlider>
+        </CardsRow>
 
         {/* Student Guide PDF download — sits right after the cards */}
         <motion.div
