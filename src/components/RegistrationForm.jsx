@@ -25,7 +25,7 @@ const computeAge = (birthYear) => {
   return age > 0 && age < 130 ? age : null;
 };
 
-const TRACK_IDS = ['recorded', 'live', 'intensive', 'foundation'];
+const TRACK_IDS = ['recorded', 'live', 'intensive'];
 const TRACK_ICONS = { recorded: Mic, live: Video, intensive: Zap, foundation: Sprout };
 
 // ٤ أهداف (بدل ٦ سابقًا). كل هدف إما يحدّد المسار مباشرة أو يفتح سؤالًا تابعًا.
@@ -34,7 +34,6 @@ const TRACK_ICONS = { recorded: Mic, live: Video, intensive: Zap, foundation: Sp
 //   hobby     → سؤال «مدة التعلم» (طويلة → اختيار recorded/live ، قصيرة → intensive)
 //   master    → اختيار recorded/live + إيضاح فرق السعر
 const GOALS = [
-  { id: 'scratch',   icon: Pen },
   { id: 'intensive', icon: Rocket },
   { id: 'hobby',     icon: Heart },
   { id: 'master',    icon: Award },
@@ -42,16 +41,13 @@ const GOALS = [
 
 // خطوات الاستمارة — تُبنى ديناميكيًا من القيم الحالية.
 function buildSteps(v) {
-  const s = ['filter'];
+  const s = [];
 
-  if (v.filter === 'art') {
-    s.push('goal');
-    if (v.goal === 'hobby')  s.push('hobbyDuration');
-    if (v.goal === 'master' || (v.goal === 'hobby' && v.hobbyDuration === 'long')) {
-      s.push('trackChoice');
-    }
+  s.push('goal');
+  if (v.goal === 'hobby')  s.push('hobbyDuration');
+  if (v.goal === 'master' || (v.goal === 'hobby' && v.hobbyDuration === 'long')) {
+    s.push('trackChoice');
   }
-  // filter === 'regular' ⇒ المسار تأسيس (يُضبط فى الـ pick).
 
   // خط واحد فقط (قرار أكتوبر ٢٠٢٦): تركيز التعلّم، وإلغاء خطوة تجزئة الحصص.
   s.push('scripts');
@@ -75,7 +71,7 @@ function buildSteps(v) {
 }
 
 const initialValues = {
-  filter: '',           // 'regular' | 'art'
+  filter: 'art',        // التأسيس مخفى: لا سؤال فلترة
   goal: '',             // GOALS[].id
   hobbyDuration: '',    // 'long' | 'short'
   track: '',            // TRACK_IDS
