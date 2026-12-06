@@ -9,12 +9,16 @@ import { StudentReviews } from './components/StudentReviews.jsx';
 import { StudyMechanism } from './components/StudyMechanism.jsx';
 import { RegistrationForm } from './components/RegistrationForm.jsx';
 import { Footer } from './components/Footer.jsx';
+import { PrivacyPage } from './components/PrivacyPage.jsx';
 import { SiteContentProvider } from './context/SiteContent.jsx';
 import { useDirection } from './hooks/useDirection.js';
 
 export default function App() {
   useDirection();
   const formRef = useRef(null);
+  const isPrivacy =
+    typeof window !== 'undefined' &&
+    window.location.pathname.replace(/\/+$/, '') === '/privacy';
 
   const scrollToRegister = () =>
     document.getElementById('register')?.scrollIntoView({ behavior: 'smooth' });
@@ -34,6 +38,10 @@ export default function App() {
       <div className="min-h-screen bg-paper-texture text-ink-900 dark:text-ink-100">
         <Navbar />
         <main>
+          {isPrivacy ? (
+            <PrivacyPage />
+          ) : (
+            <>
           <HeroSection />
           <InstructorsSection onRegisterWithTeacher={handleRegisterWithTeacher} />
           <AboutSection />
@@ -42,6 +50,8 @@ export default function App() {
           <StudentReviews />
           <StudyMechanism onPickService={handlePickService} />
           <RegistrationForm ref={formRef} />
+            </>
+          )}
         </main>
         <Footer />
       </div>

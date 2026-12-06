@@ -33,7 +33,7 @@ const buildWhatsappUrl = (raw) => {
 };
 
 export function Footer() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const override = useSiteContent('footer');
   const tagline = override?.tagline || t('footer.tagline');
   const email   = override?.contactEmail || DEFAULT_EMAIL;
@@ -99,7 +99,12 @@ export function Footer() {
         </div>
 
         <div className="mt-16 flex flex-col gap-3 border-t border-ink-100/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-ink-100">{t('footer.rights', { year: new Date().getFullYear() })}</p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <p className="text-sm text-ink-100">{t('footer.rights', { year: new Date().getFullYear() })}</p>
+            <a href="/privacy" className="text-sm font-bold text-ink-200 underline-offset-4 transition-colors hover:text-flame-300 hover:underline">
+              {(i18n?.language || 'ar').startsWith('ar') ? 'سياسة الخصوصية' : 'Privacy Policy'}
+            </a>
+          </div>
           <p className="text-sm text-ink-100/80">Tasheeh — Where letters become art.</p>
         </div>
       </div>

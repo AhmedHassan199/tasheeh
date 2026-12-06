@@ -25,6 +25,10 @@ export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [activeId, setActiveId] = useState('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const onHome =
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/' || window.location.pathname === '');
+  const navHref = (href) => (onHome ? href : `/${href}`);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -79,7 +83,7 @@ export function Navbar() {
             <Menu size={20} />
           </button>
 
-          <a href="#home" className="flex items-center gap-2 shrink-0">
+          <a href="/" className="flex items-center gap-2 shrink-0">
             <Logo size={36} withWordmark={false} />
           </a>
 
@@ -91,7 +95,7 @@ export function Navbar() {
               return (
                 <li key={link.href}>
                   <a
-                    href={link.href}
+                    href={navHref(link.href)}
                     className={`group relative inline-flex items-center px-4 py-2 text-sm font-bold transition-colors ${
                       active ? 'text-flame-600 dark:text-flame-400'
                              : 'text-ink-700 dark:text-ink-200 hover:text-flame-500'
@@ -119,7 +123,7 @@ export function Navbar() {
             <LanguageToggle className="hidden sm:inline-flex" />
             <ThemeToggle />
             <a
-              href="#register"
+              href={navHref('#register')}
               className="btn-flame !min-h-[2.5rem] !py-2 !px-4 sm:!px-5 !text-sm whitespace-nowrap"
             >
               {t('nav.joinNow')}
@@ -179,7 +183,7 @@ export function Navbar() {
                     return (
                       <li key={link.href}>
                         <a
-                          href={link.href}
+                          href={navHref(link.href)}
                           onClick={closeDrawer}
                           className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-base font-extrabold transition-all active:scale-tap ${
                             active
@@ -209,7 +213,7 @@ export function Navbar() {
               <div className="mt-2 px-5 pb-6 pt-3 border-t border-ink-900/10 dark:border-ink-100/10 flex items-center justify-between gap-3">
                 <LanguageToggle />
                 <a
-                  href="#register"
+                  href={navHref('#register')}
                   onClick={closeDrawer}
                   className="btn-flame !py-2.5 !px-5 !text-sm"
                 >
