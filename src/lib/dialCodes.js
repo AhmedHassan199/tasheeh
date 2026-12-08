@@ -22,7 +22,7 @@ export const DIAL_CODES = [
   { iso: 'MA', dial: '+212', flag: '🇲🇦', ar: 'المغرب',       en: 'Morocco' },
   { iso: 'MR', dial: '+222', flag: '🇲🇷', ar: 'موريتانيا',  en: 'Mauritania' },
   { iso: 'SO', dial: '+252', flag: '🇸🇴', ar: 'الصومال',     en: 'Somalia' },
-  { iso: 'DJ', dial: '+253', flag: '🇩🇯', ar: 'جيبوتى',       en: 'Djibouti' },
+  { iso: 'DJ', dial: '+253', flag: '🇩🇯', ar: 'جيبوتي',       en: 'Djibouti' },
   { iso: 'KM', dial: '+269', flag: '🇰🇲', ar: 'جزر القمر',   en: 'Comoros' },
   { iso: 'TR', dial: '+90',  flag: '🇹🇷', ar: 'تركيا',         en: 'Türkiye' },
   { iso: 'IR', dial: '+98',  flag: '🇮🇷', ar: 'إيران',         en: 'Iran' },

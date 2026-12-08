@@ -9,7 +9,7 @@ const ARAB = [
   { code: 'TN', ar: 'تونس',                  en: 'Tunisia' },
   { code: 'DZ', ar: 'الجزائر',               en: 'Algeria' },
   { code: 'KM', ar: 'جزر القمر',              en: 'Comoros' },
-  { code: 'DJ', ar: 'جيبوتى',                en: 'Djibouti' },
+  { code: 'DJ', ar: 'جيبوتي',                en: 'Djibouti' },
   { code: 'SA', ar: 'السعودية',              en: 'Saudi Arabia' },
   { code: 'SD', ar: 'السودان',               en: 'Sudan' },
   { code: 'SY', ar: 'سوريا',                  en: 'Syria' },
@@ -40,7 +40,7 @@ const REST = [
   { code: 'BG', ar: 'بلغاريا',                en: 'Bulgaria' },
   { code: 'CA', ar: 'كندا',                  en: 'Canada' },
   { code: 'TD', ar: 'تشاد',                  en: 'Chad' },
-  { code: 'CL', ar: 'تشيلى',                 en: 'Chile' },
+  { code: 'CL', ar: 'تشيلي',                 en: 'Chile' },
   { code: 'CN', ar: 'الصين',                 en: 'China' },
   { code: 'CO', ar: 'كولومبيا',              en: 'Colombia' },
   { code: 'CZ', ar: 'التشيك',                en: 'Czech Republic' },
@@ -62,7 +62,7 @@ const REST = [
   { code: 'KG', ar: 'قيرغيزستان',          en: 'Kyrgyzstan' },
   { code: 'MY', ar: 'ماليزيا',              en: 'Malaysia' },
   { code: 'MV', ar: 'جزر المالديف',         en: 'Maldives' },
-  { code: 'ML', ar: 'مالى',                  en: 'Mali' },
+  { code: 'ML', ar: 'مالي',                  en: 'Mali' },
   { code: 'MX', ar: 'المكسيك',               en: 'Mexico' },
   { code: 'NL', ar: 'هولندا',                 en: 'Netherlands' },
   { code: 'NZ', ar: 'نيوزيلندا',            en: 'New Zealand' },
@@ -96,7 +96,7 @@ const REST = [
   { code: 'VN', ar: 'فيتنام',               en: 'Vietnam' },
 ];
 
-// رتّب أبجديًا حسب الاسم العربى
+// رتّب أبجديًا حسب الاسم العربي
 const arCompare = (a, b) => a.ar.localeCompare(b.ar, 'ar');
 
 export const ARAB_COUNTRIES = [...ARAB].sort(arCompare);
