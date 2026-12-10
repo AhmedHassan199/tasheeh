@@ -141,11 +141,6 @@ export function ExceptionalFeatures() {
               <img
                 src={active.image}
                 alt={active.title}
-                onError={(e) => {
-                  if (e.currentTarget.dataset.fallbackApplied) return;
-                  e.currentTarget.dataset.fallbackApplied = '1';
-                  e.currentTarget.src = '/logo.jpg';
-                }}
                 className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
               />
             )}

@@ -1,13 +1,9 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-export function initialsForName(name) {
-  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return 'ت';
-  if (parts.length === 1) return parts[0].slice(0, 2);
-  return `${parts[0][0] || ''} ${parts[parts.length - 1][0] || ''}`.trim();
-}
-
+// Story-style circular avatar with a vibrant interactive border.
+// - Unseen  → vibrant orange conic gradient ring (entices exploration).
+// - Seen    → muted gray ring.
+// يعتمد على teacher.slug | teacher.name_ar | teacher.scripts فى البيانات.
 export function TeacherAvatar({
   teacher,
   seen = false,
@@ -26,11 +22,6 @@ export function TeacherAvatar({
     ? (teacher.name_ar || teacher.name_en || '')
     : (teacher.name_en || teacher.name_ar || '');
   const scripts = (teacher.scripts || []).map((s) => t(`scripts.${s}`)).join(' · ');
-  const [imgFailed, setImgFailed] = useState(!teacher.image);
-
-  useEffect(() => {
-    setImgFailed(!teacher.image);
-  }, [teacher.image]);
 
   const ring = size === 'sm' ? 'h-[68px] w-[68px]' : 'h-28 w-28 sm:h-32 sm:w-32';
   const img  = size === 'sm' ? 'h-16 w-16' : 'h-[6.25rem] w-[6.25rem] sm:h-[7.25rem] sm:w-[7.25rem]';
@@ -44,7 +35,7 @@ export function TeacherAvatar({
       onMouseLeave={onMouseLeave}
       onFocus={onFocus}
       onBlur={onBlur}
-      className={`group flex shrink-0 flex-col items-center gap-3 outline-none transition-all duration-300 max-w-full
+      className={`group flex shrink-0 flex-col items-center gap-3 outline-none transition-all duration-300
         ${dim ? 'opacity-35 scale-95' : 'opacity-100 scale-100'} hover:-translate-y-1.5`}
     >
       <span
@@ -57,30 +48,18 @@ export function TeacherAvatar({
         {!seen && (
           <span aria-hidden className="absolute inset-0 rounded-full bg-flame-500/20 blur-md animate-pulse" />
         )}
-        <span className="relative grid place-items-center rounded-full p-[3px] bg-paper dark:bg-[#120A05] overflow-hidden">
-          {!imgFailed && teacher.image ? (
-            <img
-              src={teacher.image}
-              alt={name}
-              loading="lazy"
-              onError={() => setImgFailed(true)}
-              className={`${img} rounded-full object-cover`}
-            />
-          ) : (
-            <span
-              aria-hidden
-              className={`${img} grid place-items-center rounded-full bg-gradient-to-br from-flame-500 to-flame-700 text-white font-black select-none ${
-                size === 'sm' ? 'text-base' : 'text-2xl sm:text-3xl'
-              }`}
-            >
-              {initialsForName(name)}
-            </span>
-          )}
+        <span className="relative grid place-items-center rounded-full p-[3px] bg-paper dark:bg-[#120A05]">
+          <img
+            src={teacher.image}
+            alt={name}
+            loading="lazy"
+            className={`${img} rounded-full object-cover`}
+          />
         </span>
       </span>
 
       {showMeta && (
-        <div className="text-center max-w-[180px]">
+        <div className="text-center">
           <p
             className={`font-extrabold leading-tight transition-colors ${
               size === 'sm' ? 'text-xs sm:text-sm' : 'text-lg sm:text-xl'

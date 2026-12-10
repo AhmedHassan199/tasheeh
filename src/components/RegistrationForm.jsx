@@ -4,248 +4,137 @@ import { useTranslation } from 'react-i18next';
 import {
   ArrowRight, ArrowLeft, Check, Loader2, User, Mail,
   Globe, Sparkles, Mic, Video, Zap, Sprout, AlertTriangle,
-  Heart, Award, BookOpen, Pen, Palette, Flag, Share2,
-  Lightbulb, Upload, X, Calendar, ChevronDown, Clock, Hash,
+  Heart, Award, Hourglass, Rocket, Pen, Palette,
+  Lightbulb, Upload, X, Calendar, ChevronDown,
 } from 'lucide-react';
+import { teachers as TEACHERS } from '../data/teachers.js';
 import { ARAB_COUNTRIES, REST_COUNTRIES, findCountry } from '../data/countries.js';
-import {
-  FUNNEL_GOALS,
-  PRIOR_EXPERIENCE_LEVELS,
-  REFERRAL_SOURCES,
-  REGISTRATION_PLANS,
-  recommendTrackFor,
-  resolveActiveTracks,
-  visibleScriptsFor,
-} from '../lib/registrationRules.js';
+import { visibleScriptsFor } from '../lib/registrationRules.js';
 import { Ornament } from './Ornament.jsx';
 import { RichText } from './RichText.jsx';
-import { PhoneField, normalizePhoneE164, toLatinDigits } from './PhoneField.jsx';
+import { PhoneField } from './PhoneField.jsx';
 import { api, apiEnabled } from '../lib/api.js';
-import { useApiData } from '../hooks/useApiData.js';
 
+// Legacy fallback (Google Apps Script). نُفضّل الـ Laravel API لو متاح.
 const LEGACY_ENDPOINT = import.meta.env.VITE_REGISTRATION_ENDPOINT || '';
-const DRAFT_KEY = 'tasheeh_reg_draft_v2';
-const STEPS = ['profile', 'scripts', 'trackPlan', 'samples', 'info', 'review'];
-
-const TRACK_ICONS = {
-  recorded: Mic,
-  live: Video,
-  intensive: Zap,
-  foundation: Sprout,
-};
-
-const GOAL_ICONS = {
-  hobby: Heart,
-  intensive: Zap,
-  scratch: Sprout,
-  master: Award,
-};
-
-const EXP_ICONS = {
-  academic: BookOpen,
-  self: Palette,
-  scratch: Sprout,
-};
 
 const computeAge = (birthYear) => {
-  const y = parseInt(toLatinDigits(birthYear), 10);
+  const y = parseInt(birthYear, 10);
   if (!y) return null;
   const age = new Date().getFullYear() - y;
   return age > 0 && age < 130 ? age : null;
 };
 
+const TRACK_IDS = ['recorded', 'live'];
+const TRACK_ICONS = { recorded: Mic, live: Video, intensive: Zap, foundation: Sprout };
+
+// ٤ أهداف (بدل ٦ سابقًا). كل هدف إما يحدّد المسار مباشرة أو يفتح سؤالًا تابعًا.
+//   scratch   → foundation                    (مباشر)
+//   intensive → intensive                     (مباشر)
+//   hobby     → سؤال «مدة التعلم» (طويلة → اختيار recorded/live ، قصيرة → intensive)
+//   master    → اختيار recorded/live + إيضاح فرق السعر
+const GOALS = [
+  { id: 'hobby',     icon: Heart },
+  { id: 'master',    icon: Award },
+];
+
+// خطوات الاستمارة — تُبنى ديناميكيًا من القيم الحالية.
+function buildSteps(v) {
+  const s = [];
+
+  s.push('goal');
+  if (v.goal === 'master' || v.goal === 'hobby') {
+    s.push('trackChoice');
+  }
+
+  // خط واحد فقط (قرار أكتوبر ٢٠٢٦): تركيز التعلّم، وإلغاء خطوة تجزئة الحصص.
+  s.push('scripts');
+  // عدد الحصص لم يعد سؤالًا مستقلًا — الباقة هى التى تحدده (٤/١٢/٢٤/٤٨).
+  s.push('plan');
+  s.push('priorExperience');
+  // نطلب نموذجًا من الجميع — المبتدئ أيضًا. بدون نموذج لا يوجد تقييم شخصى،
+  // وبدون التقييم الشخصى يتحوّل ردّنا إلى قائمة مزايا وسعر.
+  s.push('uploadSamples');
+  // لا خطوة لاختيار الأستاذ (قرار أكتوبر ٢٠٢٦): المعلمون يُعرضون على الموقع
+  // كهيبة، والإدارة هى من توزّع الطالب على المعلم وفق مستواه وميزانيته.
+  // وهذا يُسقط أيضًا باب تجمّد زر «التالي» حين لا يطابق أى معلم الفلتر.
+  //
+  // مستوى الالتزام — نسأل عن المدى المريح بالأسماء لا بالأرقام، فيختار كلٌّ
+  // بابه قبل أن يرى سعرًا، ويبقى تسعير الدول محميًا من العرض العلنى.
+  // وهو المدخل الذى تبنى عليه الإدارة قرار المعلم والسعر.
+  s.push('investment');
+  s.push('info', 'review');
+
+  return s;
+}
+
 const initialValues = {
-  filter: '',           // 'art' | 'regular' — no hardcoded default
-  goal: '',             // hobby | intensive | scratch | master
-  priorExperience: '',  // academic | self | scratch
-  track: '',            // recorded | live | intensive | foundation (from active API tracks)
-  trackTouched: false,
-  scripts: [],          // single selected script id
-  plan: '',             // monthly | bimonthly | quarterly | biannual | annual
-  path: 'B',            // optional commitment level kept for API compatibility
+  filter: 'art',        // التأسيس مخفى: لا سؤال فلترة
+  goal: '',             // GOALS[].id
+  hobbyDuration: '',    // 'long' | 'short'
+  track: '',            // TRACK_IDS
+  scripts: [],          // خط واحد فقط — تبقى مصفوفة لتوافق الـ API
+  plan: '',             // monthly | quarterly | biannual | annual
+  priorExperience: '',  // 'yes' | 'no'
   priorSamples: [],     // [{ name, size, dataUrl }]
+  path: '',             // A | B | C | D — مستوى الالتزام المالى (يُحفظ فى lead.path)
+  preferredTeacher: '', // تفضيل لا اختيار — الإدارة هى من توزّع
   name: '',
   email: '',
   phoneCode: '+20',
   phoneNumber: '',
-  nationality: '',      // ISO2
-  country: '',          // ISO2 residence country
-  birthYear: '',
-  referralSource: '',   // facebook | instagram | youtube | tiktok | friend | google | other
+  country: '',          // ISO2
+  birthYear: '',        // السنة وحدها — العمر هو كل ما نحتاجه
 };
 
-function loadDraft() {
-  try {
-    const raw = window.localStorage.getItem(DRAFT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      values: { ...initialValues, ...(parsed.values || {}) },
-      stepIdx: Number.isInteger(parsed.stepIdx)
-        ? Math.max(0, Math.min(STEPS.length - 1, parsed.stepIdx))
-        : 0,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function saveDraft(values, stepIdx) {
-  try {
-    // لا نحفظ روابط أو بيانات صور النماذج في التخزين المحلي (ج05-12)
-    const sanitized = { ...values, priorSamples: [] };
-    window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ values: sanitized, stepIdx }));
-  } catch {
-    // Ignore storage failures in restricted browsers
-  }
-}
-
-function clearDraft() {
-  try {
-    window.localStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // ignore
-  }
-}
-
-/**
- * Compress an uploaded image client-side so thumbnail previews and API
- * payloads remain responsive across mobile connections.
- */
-async function compressImageFile(file) {
-  const rawDataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('read-failed'));
-    reader.readAsDataURL(file);
-  });
-
-  if (typeof rawDataUrl !== 'string' || !rawDataUrl.startsWith('data:image/')) {
-    return { name: file.name, size: file.size, dataUrl: rawDataUrl };
-  }
-
-  try {
-    const img = await new Promise((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('img-decode-failed'));
-      el.src = rawDataUrl;
-    });
-
-    const maxDim = 1280;
-    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-    const width = Math.max(1, Math.round((img.width || 800) * scale));
-    const height = Math.max(1, Math.round((img.height || 800) * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return { name: file.name, size: file.size, dataUrl: rawDataUrl };
-
-    ctx.drawImage(img, 0, 0, width, height);
-    const compressedUrl = canvas.toDataURL('image/jpeg', 0.78);
-    return {
-      name: file.name,
-      size: Math.round((compressedUrl.length * 3) / 4),
-      dataUrl: compressedUrl.length < rawDataUrl.length ? compressedUrl : rawDataUrl,
-    };
-  } catch {
-    return { name: file.name, size: file.size, dataUrl: rawDataUrl };
-  }
-}
-
 export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref) {
-  const { t, i18n } = useTranslation();
-  const initialDraft = useMemo(() => loadDraft(), []);
-  const [values, setValues] = useState(() => initialDraft?.values || initialValues);
-  const [stepIdx, setStepIdx] = useState(() => initialDraft?.stepIdx || 0);
+  const { t } = useTranslation();
+  const [values, setValues] = useState(initialValues);
+  const [stepIdx, setStepIdx] = useState(0);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState('idle'); // idle | submitting | done | error
-  const [submissionMeta, setSubmissionMeta] = useState({ referenceCode: '' });
 
-  const { data: scriptsPayload } = useApiData(api.scripts, null);
-  const { data: servicesPayload } = useApiData(api.services, null);
-
-  const activeTracks = useMemo(
-    () => resolveActiveTracks(scriptsPayload, servicesPayload),
-    [scriptsPayload, servicesPayload],
+  const steps = useMemo(
+    () => buildSteps(values),
+    [values.filter, values.goal, values.hobbyDuration, values.track, values.priorExperience],
   );
-
-  const recommendedTrack = useMemo(
-    () => recommendTrackFor(values.filter, values.goal, values.priorExperience, activeTracks),
-    [values.filter, values.goal, values.priorExperience, activeTracks],
-  );
-
-  const scriptCatalog = useMemo(
-    () => visibleScriptsFor(values.track, scriptsPayload),
-    [values.track, scriptsPayload],
-  );
-
-  // Sync draft automatically whenever form values or active step change, and clear on tab close
-  useEffect(() => {
-    if (status === 'done') return;
-    saveDraft(values, stepIdx);
-  }, [values, stepIdx, status]);
-
-  useEffect(() => {
-    const handleLeave = () => clearDraft();
-    window.addEventListener('beforeunload', handleLeave);
-    window.addEventListener('pagehide', handleLeave);
-    return () => {
-      window.removeEventListener('beforeunload', handleLeave);
-      window.removeEventListener('pagehide', handleLeave);
-    };
-  }, []);
-
-  // Keep selected track valid if admin deactivated a track dynamically
-  useEffect(() => {
-    if (!activeTracks.length) return;
-    if (values.track && !activeTracks.some((tr) => tr.code === values.track)) {
-      setValues((v) => ({ ...v, track: recommendedTrack || activeTracks[0].code, trackTouched: false }));
-    } else if (!values.track && recommendedTrack && (values.filter || values.goal || values.priorExperience)) {
-      setValues((v) => ({ ...v, track: recommendedTrack }));
-    }
-  }, [activeTracks, recommendedTrack, values.track, values.filter, values.goal, values.priorExperience]);
-
-  // Clear selected script if admin disabled it in registration
-  useEffect(() => {
-    if (!values.scripts.length) return;
-    const currentId = values.scripts[0];
-    const match = scriptCatalog.find((s) => s.id === currentId);
-    if (match && !match.selectable) {
-      setValues((v) => ({ ...v, scripts: [] }));
-    }
-  }, [scriptCatalog, values.scripts]);
-
-  const currentStep = STEPS[stepIdx] || 'profile';
-  const totalSteps = STEPS.length;
+  const currentStep = steps[stepIdx];
+  const totalSteps = steps.length;
 
   useImperativeHandle(ref, () => ({
-    presetTeacher(_teacherId) {
-      // لم يعد يوجد اختيار للمعلم في الاستمارة — تُدار عملية التوزيع من الإدارة.
-      setStepIdx(0);
+    // الطالب لم يعد يختار أستاذه؛ لكن قدومه من بطاقة أستاذ بعينه تفضيلٌ نُبلّغ
+    // به الإدارة فى الـ meta لتأخذه فى الاعتبار عند التوزيع — دون إلزام.
+    presetTeacher(teacherId) {
+      const teacher = TEACHERS.find((tt) => tt.id === teacherId);
+      const next = {
+        ...values,
+        filter: 'art',
+        goal: 'master',
+        track: values.track || 'recorded',
+        scripts: values.scripts.length ? values.scripts : (teacher?.scripts.slice(0, 1) ?? []),
+        preferredTeacher: teacherId,
+      };
+      setValues(next);
+      const nextSteps = buildSteps(next);
+      setStepIdx(nextSteps.indexOf('plan'));
     },
     presetService(serviceId) {
-      const exists = activeTracks.some((tr) => tr.code === serviceId);
-      setValues((v) => ({
-        ...v,
-        track: exists ? serviceId : (recommendedTrack || v.track),
-        trackTouched: exists,
-      }));
-      setStepIdx(0);
+      if (!TRACK_IDS.includes(serviceId)) return;
+      const goal = 'master';
+      const next = { ...values, filter: 'art', goal, track: serviceId };
+      setValues(next);
+      const nextSteps = buildSteps(next);
+      setStepIdx(nextSteps.indexOf('scripts'));
     },
   }));
 
-  const update = (patch) => setValues((v) => {
-    const next = { ...v, ...patch };
-    if (('filter' in patch || 'goal' in patch || 'priorExperience' in patch) && !next.trackTouched) {
-      next.track = recommendTrackFor(next.filter, next.goal, next.priorExperience, activeTracks);
-    }
-    return next;
-  });
+  const update = (patch) => setValues((v) => ({ ...v, ...patch }));
 
+  // ── التمرير بعد تغيّر الخطوة ──────────────────────────────────────────────
+  // كان scrollIntoView يُنادى مباشرة بعد setStepIdx، أى قبل رسم الخطوة الجديدة،
+  // فيُحسب الموضع على ارتفاع الخطوة القديمة وتقفز الصفحة إلى الفوتر. تنفيذه فى
+  // useEffect يتابع الخطوة يضمن أن الرسم اكتمل. ونتجاهل أول تحميل للصفحة حتى
+  // لا نقفز بالزائر إلى الاستمارة قبل أن يطلبها.
   const firstRenderRef = useRef(true);
   useEffect(() => {
     if (firstRenderRef.current) {
@@ -259,10 +148,13 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
     });
   }, [stepIdx]);
 
+  // ── زر الرجوع فى الهاتف ───────────────────────────────────────────────────
+  // الخطوات كانت تُدار بـ state محلى فقط، فزر الرجوع يغلق الصفحة بدل أن يرجع
+  // خطوة. نربط كل تقدّم بإدخال فى سجل المتصفح، ونستمع لـ popstate للرجوع.
   useEffect(() => {
     const onPop = (e) => {
       const target = e.state?.tasheehStep;
-      if (typeof target === 'number' && target >= 0 && target < STEPS.length) {
+      if (typeof target === 'number') {
         setErrors({});
         setStepIdx(target);
       }
@@ -276,8 +168,9 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setStepIdx((i) => {
-      const nextIdx = Math.min(STEPS.length - 1, i + 1);
+      const nextIdx = Math.min(steps.length - 1, i + 1);
       if (nextIdx !== i) {
+        // أول خطوة تستبدل الحالة بدل دفع إدخال مكرر
         if (i === 0 && !window.history.state?.tasheehStep) {
           window.history.replaceState({ tasheehStep: 0 }, '');
         }
@@ -286,22 +179,19 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
       return nextIdx;
     });
   }
-
   function back() {
     setErrors({});
+    // نمرّ عبر سجل المتصفح ليبقى زر الرجوع متسقًا مع زر «السابق»
     if (window.history.state?.tasheehStep > 0) {
       window.history.back();
       return;
     }
     setStepIdx((i) => Math.max(0, i - 1));
   }
-
   function reset() {
-    clearDraft();
     setValues(initialValues);
     setStepIdx(0);
     setErrors({});
-    setSubmissionMeta({ referenceCode: '' });
     setStatus('idle');
   }
 
@@ -311,76 +201,78 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
     if (Object.keys(errs).length) return;
 
     setStatus('submitting');
-    const residenceObj = findCountry(values.country);
-    const nationalityObj = findCountry(values.nationality);
-    const normalizedPhone = normalizePhoneE164(values.phoneCode, values.phoneNumber);
-    const isAr = (i18n.language || 'ar').startsWith('ar');
-
-    const countryName = residenceObj ? (isAr ? residenceObj.ar : residenceObj.en) : values.country;
-    const nationalityName = nationalityObj ? (isAr ? nationalityObj.ar : nationalityObj.en) : values.nationality;
-
-    const apiPayload = {
-      name: values.name.trim(),
-      email: values.email.trim(),
-      phone: normalizedPhone || `${values.phoneCode}${toLatinDigits(values.phoneNumber).replace(/\D+/g, '')}`,
-      country: values.country,
-      nationality: values.nationality,
-      referral_source: values.referralSource,
-      prior_experience: values.priorExperience,
-      lang: document.documentElement.lang || 'ar',
+    const country = findCountry(values.country);
+    const payload = {
       filter: values.filter,
       goal: values.goal,
+      hobbyDuration: values.hobbyDuration,
       track: values.track,
-      path: values.path || 'B',
       scripts: values.scripts,
       plan: values.plan,
-      website: '',
-      age: computeAge(values.birthYear),
-      meta: {
-        priorExperience: values.priorExperience,
-        priorSamples: values.priorSamples.map((s) => ({ name: s.name, size: s.size, dataUrl: s.dataUrl })),
-        nationalityCode: values.nationality,
-        nationalityLabel: nationalityName,
-        countryCode: values.country,
-        countryLabel: countryName,
-        referralSource: values.referralSource,
-        birthYear: values.birthYear,
-        submittedAt: new Date().toISOString(),
-      },
+      priorExperience: values.priorExperience,
+      priorSamples: values.priorSamples.map((s) => ({ name: s.name, size: s.size, dataUrl: s.dataUrl })),
+      path: values.path,
+      preferredTeacher: values.preferredTeacher,
+      name: values.name,
+      email: values.email,
+      phone: `${values.phoneCode} ${values.phoneNumber}`.trim(),
+      country: country ? country.ar : values.country,
+      countryCode: values.country,
+      birthYear: values.birthYear,
+      submittedAt: new Date().toISOString(),
+      lang: document.documentElement.lang,
     };
 
     try {
+      // الأولوية لـ Laravel admin (يربط الـ lead بالـ inbox + بكل الـ services).
+      // الـ payload المُرسَل عقدته متوافقة مع LeadController validation
+      // (name/email/phone/country/lang/filter/goal/track/scripts/teacher_slug + age).
       if (apiEnabled()) {
-        const result = await api.sendLead(apiPayload);
-        if (!result || !result.ok) throw new Error('lead-failed');
-        setSubmissionMeta({
-          referenceCode: result.reference_code || '',
-        });
+        const apiPayload = {
+          name:         payload.name,
+          email:        payload.email,
+          phone:        payload.phone,
+          country:      payload.country,
+          lang:         payload.lang,
+          filter:       payload.filter,
+          goal:         payload.goal,
+          track:        payload.track,
+          path:         payload.path,
+          scripts:      payload.scripts,
+          plan:         payload.plan,
+          // Honeypot: يبقى فارغًا دائمًا من المتصفح؛ امتلاؤه علامة إرسال آلى
+          website:      '',
+          age:          computeAge(values.birthYear),
+          // الحقول الإضافية يحفظها الـ service فى meta JSON على الـ lead.
+          meta: {
+            hobbyDuration:     payload.hobbyDuration,
+            preferredTeacher:  payload.preferredTeacher,
+            priorExperience:   payload.priorExperience,
+            priorSamples:      payload.priorSamples,
+            countryCode:       payload.countryCode,
+            birthYear:         payload.birthYear,
+            submittedAt:       payload.submittedAt,
+          },
+        };
+        const ok = await api.sendLead(apiPayload);
+        if (!ok) throw new Error('lead-failed');
       } else if (LEGACY_ENDPOINT) {
         await fetch(LEGACY_ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(apiPayload),
-        });
-        setSubmissionMeta({
-          referenceCode: '',
+          body: JSON.stringify(payload),
         });
       } else {
-        await new Promise((r) => setTimeout(r, 700));
-        setSubmissionMeta({
-          referenceCode: '',
-        });
+        await new Promise((r) => setTimeout(r, 900));
       }
-      clearDraft();
       setStatus('done');
-    } catch {
+    } catch (_e) {
       setStatus('error');
     }
   }
 
-  const isAr = (i18n.language || 'ar').startsWith('ar');
-
   return (
+    // scroll-mt يمنع اختفاء أعلى القسم خلف الهيدر الثابت عند التمرير إليه
     <section id="register" className="relative overflow-hidden section-y bg-paper-texture scroll-mt-24">
       <div aria-hidden className="absolute inset-0 -z-10 bg-radial-flame opacity-60" />
 
@@ -408,7 +300,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                   key={k}
                   className="flex items-start gap-3 rounded-2xl border border-ink-900/10 dark:border-ink-100/10 bg-paper/70 dark:bg-[#150B07]/70 px-4 py-3"
                 >
-                  <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-flame-500 text-white">
+                  <span className="mt-0.5 grid h-7 w-7 place-items-center rounded-full bg-flame-500 text-white">
                     <Check size={14} />
                   </span>
                   <span className="text-ink-800 dark:text-ink-100">{t(`register.perks.${k}`)}</span>
@@ -427,13 +319,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
             <div className="relative rounded-3xl sm:rounded-[32px] border border-ink-900/10 dark:border-ink-100/10 bg-paper/90 dark:bg-[#150B07]/85 p-5 sm:p-7 lg:p-9 shadow-soft backdrop-blur-md">
               <AnimatePresence mode="wait">
                 {status === 'done' ? (
-                  <Success
-                    key="success"
-                    values={values}
-                    activeTracks={activeTracks}
-                    referenceCode={submissionMeta.referenceCode}
-                    reset={reset}
-                  />
+                  <Success key="success" values={values} reset={reset} />
                 ) : (
                   <motion.div
                     key={`step-${currentStep}`}
@@ -442,12 +328,13 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                     exit={{ opacity: 0, x: -20 }}
                     transition={{ duration: 0.3 }}
                   >
+                    {/* مؤشّر خطوة محسَّن — badge برتقالى للرقم + اسم الخطوة بحجم بارز */}
                     <div className="flex items-center gap-3">
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-flame-500 text-white text-sm font-extrabold shadow-flame">
                         {stepIdx + 1}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-bold tracking-[0.14em] uppercase text-ink-500 dark:text-ink-300">
+                        <p className="text-[11px] font-bold tracking-[0.18em] uppercase text-ink-500 dark:text-ink-300">
                           {t('register.step')} {stepIdx + 1} {t('register.of')} {totalSteps}
                         </p>
                         <p className="text-sm sm:text-base font-extrabold text-flame-600 dark:text-flame-400 leading-tight truncate">
@@ -464,43 +351,17 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                     </div>
 
                     <div className="mt-6 sm:mt-7 min-h-[260px]">
-                      {currentStep === 'profile' && (
-                        <StepProfile
-                          values={values}
-                          update={update}
-                          recommendedTrack={recommendedTrack}
-                          activeTracks={activeTracks}
-                        />
-                      )}
-                      {currentStep === 'scripts' && (
-                        <StepScripts
-                          values={values}
-                          update={update}
-                          scriptCatalog={scriptCatalog}
-                          error={errors.scripts}
-                        />
-                      )}
-                      {currentStep === 'trackPlan' && (
-                        <StepTrackPlan
-                          values={values}
-                          update={update}
-                          activeTracks={activeTracks}
-                          recommendedTrack={recommendedTrack}
-                        />
-                      )}
-                      {currentStep === 'samples' && (
-                        <StepUploadSamples
-                          values={values}
-                          update={update}
-                          error={errors.priorSamples}
-                        />
-                      )}
-                      {currentStep === 'info' && (
-                        <StepInfo values={values} update={update} errors={errors} />
-                      )}
-                      {currentStep === 'review' && (
-                        <StepReview values={values} activeTracks={activeTracks} />
-                      )}
+                      {currentStep === 'filter'           && <StepFilter           values={values} update={update} />}
+                      {currentStep === 'goal'             && <StepGoal             values={values} update={update} />}
+                      {currentStep === 'hobbyDuration'    && <StepHobbyDuration    values={values} update={update} />}
+                      {currentStep === 'trackChoice'      && <StepTrackChoice      values={values} update={update} />}
+                      {currentStep === 'scripts'          && <StepScripts          values={values} update={update} error={errors.scripts} />}
+                      {currentStep === 'plan'             && <StepPlan             values={values} update={update} />}
+                      {currentStep === 'priorExperience'  && <StepPriorExperience  values={values} update={update} />}
+                      {currentStep === 'uploadSamples'    && <StepUploadSamples    values={values} update={update} error={errors.priorSamples} />}
+                      {currentStep === 'investment'       && <StepInvestment       values={values} update={update} />}
+                      {currentStep === 'info'             && <StepInfo             values={values} update={update} errors={errors} />}
+                      {currentStep === 'review'           && <StepReview           values={values} />}
                     </div>
 
                     {status === 'error' && (
@@ -555,34 +416,8 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                       )}
                     </div>
 
-                    <p className="mt-5 text-center text-xs text-ink-600/80 dark:text-ink-300/80">
-                      {isAr ? (
-                        <>
-                          بإرسالك للنموذج، فإنك توافق على{' '}
-                          <a
-                            href="/privacy"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-bold text-flame-600 dark:text-flame-400 underline underline-offset-4 hover:text-flame-500"
-                          >
-                            سياسة الخصوصية
-                          </a>{' '}
-                          الخاصة بأكاديمية تصحيح.
-                        </>
-                      ) : (
-                        <>
-                          By submitting, you agree to Tasheeh Academy&apos;s{' '}
-                          <a
-                            href="/privacy"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-bold text-flame-600 dark:text-flame-400 underline underline-offset-4 hover:text-flame-500"
-                          >
-                            Privacy Policy
-                          </a>
-                          .
-                        </>
-                      )}
+                    <p className="mt-5 text-center text-xs text-ink-600/70 dark:text-ink-300/70">
+                      {t('register.agreement')}
                     </p>
                   </motion.div>
                 )}
@@ -595,81 +430,60 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
   );
 });
 
-// ═════════════ validation helpers ═════════════
+// ═════════════ helpers ═════════════
 function canAdvance(step, v) {
   switch (step) {
-    case 'profile':
-      return !!v.filter && !!v.goal && !!v.priorExperience;
-    case 'scripts':
-      return v.scripts.length === 1;
-    case 'trackPlan':
-      return !!v.track && !!v.plan;
-    case 'samples':
-      return v.priorSamples.length > 0;
+    case 'filter':           return !!v.filter;
+    case 'goal':             return !!v.goal;
+    case 'hobbyDuration':    return !!v.hobbyDuration;
+    case 'trackChoice':      return v.track === 'recorded' || v.track === 'live';
+    case 'scripts':          return v.scripts.length === 1;
+    case 'plan':             return !!v.plan;
+    case 'priorExperience':  return !!v.priorExperience;
+    case 'uploadSamples':    return v.priorSamples.length > 0;
+    case 'investment':       return !!v.path;
     case 'info':
-      return !!(
-        v.name &&
-        v.email &&
-        v.phoneNumber &&
-        v.nationality &&
-        v.country &&
-        v.birthYear &&
-        v.referralSource
-      );
-    case 'review':
-      return true;
-    default:
-      return false;
+      return v.name && v.email && v.phoneNumber && v.country && v.birthYear;
+    case 'review':           return true;
+    default:                 return false;
   }
 }
 
 function validateStep(step, v, t) {
   const e = {};
-  if (step === 'scripts' && v.scripts.length === 0) {
-    e.scripts = t('register.errors.scriptsRequired');
-  }
-  if (step === 'samples' && v.priorSamples.length === 0) {
-    e.priorSamples = t('register.errors.samplesRequired');
-  }
   if (step === 'info') {
     if (!v.name || v.name.trim().length < 3) e.name = t('register.errors.name');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((v.email || '').trim())) e.email = t('register.errors.email');
-    const normalized = normalizePhoneE164(v.phoneCode, v.phoneNumber);
-    if (!normalized || normalized.length < 8) e.phone = t('register.errors.phone');
-    if (!v.nationality) e.nationality = t('register.errors.nationality');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email || '')) e.email = t('register.errors.email');
+    if (!/^[\d\s-]{6,}$/.test(v.phoneNumber || '')) e.phone = t('register.errors.phone');
     if (!v.country) e.country = t('register.errors.country');
     if (!v.birthYear) e.birth = t('register.errors.birth');
-    if (!v.referralSource) e.referralSource = t('register.errors.referralSource');
   }
+  if (step === 'scripts' && v.scripts.length === 0) e.scripts = t('register.errors.scriptsRequired');
+  if (step === 'uploadSamples' && v.priorSamples.length === 0) e.priorSamples = t('register.errors.samplesRequired');
   return e;
 }
 
-// ═════════════ reusable UI primitives ═════════════
-function ChoiceCard({ icon: Icon, title, desc, badge, active, onClick }) {
+// ═════════════ reusable choice card ═════════════
+function ChoiceCard({ icon: Icon, title, desc, active, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`group relative w-full h-full rounded-2xl border p-4 sm:p-5 text-start transition-all hover:-translate-y-0.5 ${
+      className={`group relative w-full h-full rounded-2xl border p-5 text-start transition-all hover:-translate-y-1 ${
         active
           ? 'border-flame-500 bg-flame-500/10 shadow-flame'
           : 'border-ink-900/10 dark:border-ink-100/10 bg-paper/70 dark:bg-[#1a0e08] hover:border-flame-500/40'
       }`}
     >
-      {badge && (
-        <span className="inline-block mb-2 rounded-full bg-flame-500 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-          {badge}
-        </span>
-      )}
       <span
-        className={`grid h-10 w-10 place-items-center rounded-xl transition-colors ${
+        className={`grid h-11 w-11 place-items-center rounded-xl transition-colors ${
           active ? 'bg-flame-500 text-white' : 'bg-flame-500/10 text-flame-600 dark:text-flame-400 group-hover:bg-flame-500 group-hover:text-white'
         }`}
       >
-        <Icon size={18} />
+        <Icon size={20} />
       </span>
-      <p className="mt-3 text-base sm:text-lg font-extrabold text-ink-900 dark:text-ink-100">{title}</p>
-      {desc && <p className="mt-1 text-xs sm:text-sm leading-relaxed text-ink-700/85 dark:text-ink-200/80">{desc}</p>}
+      <p className="mt-4 text-lg font-extrabold text-ink-900 dark:text-ink-100">{title}</p>
+      {desc && <p className="mt-1.5 text-sm leading-relaxed text-ink-700/85 dark:text-ink-200/80">{desc}</p>}
     </button>
   );
 }
@@ -679,8 +493,8 @@ function InfoBanner({ children, icon: Icon = Lightbulb }) {
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35 }}
-      className="mt-4 flex items-start gap-3 rounded-2xl border border-flame-500/40 bg-flame-500/10 p-4"
+      transition={{ duration: 0.4 }}
+      className="mt-5 flex items-start gap-3 rounded-2xl border border-flame-500/40 bg-flame-500/10 p-4"
     >
       <Icon className="mt-0.5 shrink-0 text-flame-600 dark:text-flame-400" size={18} />
       <div className="text-sm text-ink-700 dark:text-ink-200 leading-relaxed">{children}</div>
@@ -688,102 +502,122 @@ function InfoBanner({ children, icon: Icon = Lightbulb }) {
   );
 }
 
-// ═════════════ Step 1: الفلتر المبدئي + الهدف + الخبرة ═════════════
-function StepProfile({ values, update, recommendedTrack, activeTracks }) {
+// ═════════════ steps ═════════════
+function StepFilter({ values, update }) {
   const { t } = useTranslation();
-  const recommendedObj = activeTracks.find((tr) => tr.code === recommendedTrack);
-  const recommendedLabel = recommendedObj?.title || (recommendedTrack ? t(`register.tracks.${recommendedTrack}.title`) : '');
+  const pickRegular = () =>
+    update({ filter: 'regular', track: 'foundation', goal: 'scratch', scripts: [], hobbyDuration: '' });
+  const pickArt = () =>
+    update({ filter: 'art', track: '', goal: '', scripts: [], hobbyDuration: '' });
 
   return (
-    <div className="space-y-7">
-      <div>
-        <h3 className="text-xl sm:text-2xl font-extrabold text-ink-900 dark:text-ink-100">
-          {t('register.steps.filter')}
-        </h3>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <ChoiceCard
-            icon={Pen}
-            title={t('register.filters.regular.title')}
-            desc={t('register.filters.regular.desc')}
-            active={values.filter === 'regular'}
-            onClick={() => update({ filter: 'regular', scripts: [], trackTouched: false })}
-          />
-          <ChoiceCard
-            icon={Palette}
-            title={t('register.filters.art.title')}
-            desc={t('register.filters.art.desc')}
-            active={values.filter === 'art'}
-            onClick={() => update({ filter: 'art', scripts: [], trackTouched: false })}
-          />
-        </div>
-
-        {values.filter === 'regular' && (
-          <InfoBanner>
-            <p className="font-extrabold text-flame-700 dark:text-flame-300 mb-1">
-              {t('register.filterRedirect.title')}
-            </p>
-            <p>{t('register.filterRedirect.body')}</p>
-          </InfoBanner>
-        )}
+    <>
+      <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">
+        {t('register.steps.filter')}
+      </h3>
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <ChoiceCard icon={Pen}     title={t('register.filters.regular.title')} desc={t('register.filters.regular.desc')} active={values.filter === 'regular'} onClick={pickRegular} />
+        <ChoiceCard icon={Palette} title={t('register.filters.art.title')}     desc={t('register.filters.art.desc')}     active={values.filter === 'art'}     onClick={pickArt} />
       </div>
 
-      <div>
-        <h4 className="text-lg font-extrabold text-ink-900 dark:text-ink-100">
-          {t('register.steps.goal')}
-        </h4>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          {FUNNEL_GOALS.map((id) => {
-            const Icon = GOAL_ICONS[id] || Award;
-            return (
-              <ChoiceCard
-                key={id}
-                icon={Icon}
-                title={t(`register.goals.${id}.title`)}
-                desc={t(`register.goals.${id}.desc`)}
-                active={values.goal === id}
-                onClick={() => update({ goal: id, trackTouched: false })}
-              />
-            );
-          })}
-        </div>
-      </div>
-
-      <div>
-        <h4 className="text-lg font-extrabold text-ink-900 dark:text-ink-100">
-          {t('register.steps.priorExperience')}
-        </h4>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          {PRIOR_EXPERIENCE_LEVELS.map((id) => {
-            const Icon = EXP_ICONS[id] || Sprout;
-            return (
-              <ChoiceCard
-                key={id}
-                icon={Icon}
-                title={t(`register.priorExperience.${id}.title`)}
-                desc={t(`register.priorExperience.${id}.desc`)}
-                active={values.priorExperience === id}
-                onClick={() => update({ priorExperience: id, trackTouched: false })}
-              />
-            );
-          })}
-        </div>
-      </div>
-
-      {values.filter && values.goal && values.priorExperience && recommendedLabel && (
-        <InfoBanner icon={Sparkles}>
-          <p className="font-bold text-ink-900 dark:text-ink-100">
-            {t('register.recommendedTrackBanner', { track: recommendedLabel })}
+      {values.filter === 'regular' && (
+        <InfoBanner>
+          <p className="font-extrabold text-flame-700 dark:text-flame-300 mb-1">
+            {t('register.filterRedirect.title')}
           </p>
+          <p>{t('register.filterRedirect.body')}</p>
         </InfoBanner>
       )}
-    </div>
+    </>
   );
 }
 
-// ═════════════ Step 2: الخط المطلوب (تُدار إتاحته من لوحة الإدارة) ═════════════
-function StepScripts({ values, update, scriptCatalog, error }) {
-  const { t, i18n } = useTranslation();
-  const isAr = (i18n.language || 'ar').startsWith('ar');
+function StepGoal({ values, update }) {
+  const { t } = useTranslation();
+  const pick = (g) => {
+    // mapping → track
+    if (g.id === 'scratch')   update({ goal: g.id, track: 'foundation', hobbyDuration: '', scripts: [] });
+    else if (g.id === 'hobby')     update({ goal: g.id, track: '', hobbyDuration: '', scripts: [] });
+    else if (g.id === 'master')    update({ goal: g.id, track: '', hobbyDuration: '', scripts: [] });
+  };
+  return (
+    <>
+      <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">{t('register.steps.goal')}</h3>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        {GOALS.map((g) => (
+          <ChoiceCard
+            key={g.id}
+            icon={g.icon}
+            title={t(`register.goals.${g.id}.title`)}
+            desc={t(`register.goals.${g.id}.desc`)}
+            active={values.goal === g.id}
+            onClick={() => pick(g)}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function StepHobbyDuration({ values, update }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">{t('register.steps.hobbyDuration')}</h3>
+      <p className="mt-3 text-base leading-relaxed text-ink-700 dark:text-ink-200">{t('register.hobbyDuration.question')}</p>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        <ChoiceCard
+          icon={Hourglass}
+          title={t('register.hobbyDuration.long.title')}
+          desc={t('register.hobbyDuration.long.desc')}
+          active={values.hobbyDuration === 'long'}
+          onClick={() => update({ hobbyDuration: 'long', track: '' })}
+        />
+      </div>
+    </>
+  );
+}
+
+function StepTrackChoice({ values, update }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">{t('register.steps.trackChoice')}</h3>
+      <p className="mt-3 text-base leading-relaxed text-ink-700 dark:text-ink-200">
+        {t('register.trackChoice.question')}
+      </p>
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <ChoiceCard
+          icon={Video}
+          title={t('register.tracks.live.title')}
+          desc={t('register.trackChoice.live.desc')}
+          active={values.track === 'live'}
+          onClick={() => update({ track: 'live' })}
+        />
+        <ChoiceCard
+          icon={Mic}
+          title={t('register.tracks.recorded.title')}
+          desc={t('register.trackChoice.recorded.desc')}
+          active={values.track === 'recorded'}
+          onClick={() => update({ track: 'recorded' })}
+        />
+      </div>
+      <InfoBanner>
+        <p>{t('register.trackChoice.priceNote')}</p>
+      </InfoBanner>
+    </>
+  );
+}
+
+/**
+ * اختيار الخط — خط واحد فقط (قرار أكتوبر ٢٠٢٦).
+ *
+ * كان يسمح بخطّين بقواعد جمع معقّدة، ومعه خطوة لتجزئة الحصص بين الخطين.
+ * أُلغى الاثنان: تركيز التعلّم على خط واحد، وتبسيط الخريطة.
+ */
+function StepScripts({ values, update, error }) {
+  const { t } = useTranslation();
+  const list = visibleScriptsFor(values.track);
 
   const pick = (id) => update({ scripts: [id] });
 
@@ -795,34 +629,31 @@ function StepScripts({ values, update, scriptCatalog, error }) {
       </p>
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        {scriptCatalog.map((s) => {
+        {list.map((s) => {
           const selected = values.scripts[0] === s.id;
-          const label = (isAr ? s.name_ar : s.name_en) || t(`scripts.${s.id}`, s.id);
           return (
             <button
               key={s.id}
               type="button"
               onClick={() => pick(s.id)}
-              disabled={!s.selectable}
-              className={`relative flex items-center justify-between gap-2 rounded-2xl border px-4 py-4 text-start transition-all ${
+              disabled={!s.active}
+              className={`relative flex items-center justify-between rounded-2xl border px-4 py-4 text-start transition-all ${
                 selected
                   ? 'border-flame-500 bg-flame-500/10 shadow-flame'
-                  : !s.selectable
-                    ? 'border-ink-900/5 dark:border-ink-100/5 bg-paper/40 dark:bg-[#150B07]/40 opacity-60 cursor-not-allowed'
-                    : 'border-ink-900/10 dark:border-ink-100/10 bg-paper/70 dark:bg-[#1a0e08] hover:border-flame-500/40 hover:-translate-y-0.5'
+                  : !s.active
+                  ? 'border-ink-900/5 dark:border-ink-100/5 bg-paper/40 dark:bg-[#150B07]/40 opacity-60 cursor-not-allowed'
+                  : 'border-ink-900/10 dark:border-ink-100/10 bg-paper/70 dark:bg-[#1a0e08] hover:border-flame-500/40 hover:-translate-y-0.5'
               }`}
             >
-              <div>
-                <span className="block text-lg font-extrabold text-ink-900 dark:text-ink-100">
-                  {label}
-                </span>
-                {!s.selectable && s.disabledReason && (
-                  <span className="mt-0.5 block text-xs font-bold text-flame-600 dark:text-flame-400">
-                    ({t(`register.ruleErrors.${s.disabledReason}`)})
+              <span className="text-lg font-extrabold text-ink-900 dark:text-ink-100">
+                {t(`scripts.${s.id}`)}
+                {!s.active && (
+                  <span className="ms-2 text-xs font-bold text-flame-600 dark:text-flame-400">
+                    ({t('register.ruleErrors.ruqaa-soon')})
                   </span>
                 )}
-              </div>
-              <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full transition-colors ${selected ? 'bg-flame-500 text-white' : 'bg-ink-900/5 dark:bg-ink-100/10 text-ink-500'}`}>
+              </span>
+              <span className={`grid h-7 w-7 place-items-center rounded-full transition-colors ${selected ? 'bg-flame-500 text-white' : 'bg-ink-900/5 dark:bg-ink-100/10 text-ink-500'}`}>
                 {selected && <Check size={14} />}
               </span>
             </button>
@@ -840,103 +671,111 @@ function StepScripts({ values, update, scriptCatalog, error }) {
   );
 }
 
-// ═════════════ Step 3: المسار المتاح ومدة الاشتراك ═════════════
-function StepTrackPlan({ values, update, activeTracks, recommendedTrack }) {
-  const { t, i18n } = useTranslation();
-  const isAr = (i18n.language || 'ar').startsWith('ar');
+/**
+ * باقات الاشتراك — عرض فقط.
+ *
+ * لا سعر هنا ولا نسبة خصم محسوبة فى المتصفح: الواجهة تعرض المدة وعدد الحصص
+ * وشارة الخصم كنص، والسيرفر هو من يحسب السعر النهائى من إعدادات الباقات.
+ */
+const PLANS = [
+  { id: 'monthly',   months: 1,  sessions: 4  },
+  { id: 'quarterly', months: 3,  sessions: 12 },
+  { id: 'biannual',  months: 6,  sessions: 24 },
+  { id: 'annual',    months: 12, sessions: 48 },
+];
+
+function StepPlan({ values, update }) {
+  const { t } = useTranslation();
 
   return (
-    <div className="space-y-7">
-      <div>
-        <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">
-          {t('register.steps.track')}
-        </h3>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {activeTracks.map((tr) => {
-            const Icon = TRACK_ICONS[tr.code] || Sparkles;
-            const title = (isAr ? tr.title : tr.title_en) || t(`register.tracks.${tr.code}.title`, tr.code);
-            const desc = tr.summary || t(`register.tracks.${tr.code}.desc`, '');
-            const isRecommended = recommendedTrack === tr.code;
-            return (
-              <ChoiceCard
-                key={tr.code}
-                icon={Icon}
-                title={title}
-                desc={desc}
-                badge={isRecommended ? t('register.recommendedBadge') : ''}
-                active={values.track === tr.code}
-                onClick={() => update({ track: tr.code, trackTouched: true })}
-              />
-            );
-          })}
-        </div>
+    <>
+      <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">{t('register.steps.plan')}</h3>
+      <p className="mt-3 text-base leading-relaxed text-ink-700 dark:text-ink-200">
+        {t('register.plan.question')}
+      </p>
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        {PLANS.map((p) => {
+          const active = values.plan === p.id;
+          const badge = t(`register.plan.options.${p.id}.badge`);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => update({ plan: p.id })}
+              className={`relative rounded-2xl border p-5 text-start transition-all hover:-translate-y-1 ${
+                active
+                  ? 'border-flame-500 bg-flame-500/10 shadow-flame'
+                  : 'border-ink-900/10 dark:border-ink-100/10 bg-paper/70 dark:bg-[#1a0e08] hover:border-flame-500/40'
+              }`}
+            >
+              {badge && (
+                <span className="absolute -top-2.5 end-4 rounded-full bg-flame-500 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                  {badge}
+                </span>
+              )}
+              <p className="text-lg font-extrabold text-ink-900 dark:text-ink-100">
+                {t(`register.plan.options.${p.id}.title`)}
+              </p>
+              <p className="mt-1.5 text-sm text-ink-700/85 dark:text-ink-200/80">
+                {t('register.plan.duration', { months: p.months, sessions: p.sessions })}
+              </p>
+              <p className="mt-2 text-sm font-bold text-flame-600 dark:text-flame-400">
+                {t(`register.plan.options.${p.id}.value`)}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
-      <div>
-        <h4 className="text-xl font-extrabold text-ink-900 dark:text-ink-100">
-          {t('register.steps.plan')}
-        </h4>
-        <p className="mt-1.5 text-sm leading-relaxed text-ink-700 dark:text-ink-200">
-          {t('register.plan.question')}
-        </p>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {REGISTRATION_PLANS.map((p) => {
-            const active = values.plan === p.id;
-            const badge = t(`register.plan.options.${p.id}.badge`, '');
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => update({ plan: p.id })}
-                className={`relative rounded-2xl border p-4 sm:p-5 text-start transition-all hover:-translate-y-0.5 ${
-                  active
-                    ? 'border-flame-500 bg-flame-500/10 shadow-flame'
-                    : 'border-ink-900/10 dark:border-ink-100/10 bg-paper/70 dark:bg-[#1a0e08] hover:border-flame-500/40'
-                }`}
-              >
-                {badge && (
-                  <span className="absolute -top-2.5 end-4 rounded-full bg-flame-500 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                    {badge}
-                  </span>
-                )}
-                <p className="text-lg font-extrabold text-ink-900 dark:text-ink-100">
-                  {t(`register.plan.options.${p.id}.title`)}
-                </p>
-                <p className="mt-1 text-sm font-bold text-ink-700/85 dark:text-ink-200/80">
-                  {t(`register.plan.durations.${p.id}`)} · {p.sessions} {t('register.plan.sessionsUnit')}
-                </p>
-                <p className="mt-1.5 text-xs font-bold text-flame-600 dark:text-flame-400">
-                  {t(`register.plan.options.${p.id}.value`)}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        <InfoBanner>
-          <p>{t('register.plan.priceNote')}</p>
-        </InfoBanner>
-      </div>
-    </div>
+      <InfoBanner>
+        <p>{t('register.plan.priceNote')}</p>
+      </InfoBanner>
+    </>
   );
 }
 
-// ═════════════ Step 4: نماذج من كتاباتك (إجبارية مع ضغط تلقائي ومعاينة واضحة) ═════════════
+function StepPriorExperience({ values, update }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">{t('register.steps.priorExperience')}</h3>
+      <p className="mt-3 text-base leading-relaxed text-ink-700 dark:text-ink-200">
+        {t('register.priorExperience.question')}
+      </p>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        <ChoiceCard
+          icon={Check}
+          title={t('register.priorExperience.yes.title')}
+          desc={t('register.priorExperience.yes.desc')}
+          active={values.priorExperience === 'yes'}
+          onClick={() => update({ priorExperience: 'yes' })}
+        />
+        <ChoiceCard
+          icon={X}
+          title={t('register.priorExperience.no.title')}
+          desc={t('register.priorExperience.no.desc')}
+          active={values.priorExperience === 'no'}
+          onClick={() => update({ priorExperience: 'no' })}
+        />
+      </div>
+    </>
+  );
+}
+
 function StepUploadSamples({ values, update, error }) {
   const { t } = useTranslation();
-  const [compressing, setCompressing] = useState(false);
 
   const onFiles = async (fileList) => {
-    const arr = Array.from(fileList || []).filter((f) => f.type.startsWith('image/')).slice(0, 6);
-    if (!arr.length) return;
-    setCompressing(true);
-    try {
-      const added = await Promise.all(arr.map(compressImageFile));
-      update({ priorSamples: [...values.priorSamples, ...added].slice(0, 6) });
-    } finally {
-      setCompressing(false);
-    }
+    const arr = Array.from(fileList).slice(0, 6); // حدّ أقصى ٦ صور
+    const added = await Promise.all(arr.map((f) =>
+      new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve({ name: f.name, size: f.size, dataUrl: reader.result });
+        reader.readAsDataURL(f);
+      })
+    ));
+    update({ priorSamples: [...values.priorSamples, ...added].slice(0, 6) });
   };
 
   const removeAt = (i) => update({
@@ -950,7 +789,9 @@ function StepUploadSamples({ values, update, error }) {
         {t('register.uploadSamples.question')}
       </p>
 
-      {values.priorExperience === 'scratch' && (
+      {/* لا جملة مفروضة (قرار أكتوبر ٢٠٢٦): يُقبل أى نموذج سابق — تمشيق أو
+          كتابة بقلم عادى أو قصبة. الرفع يبقى إلزاميًا لأنه مادة التقييم. */}
+      {values.priorExperience === 'no' && (
         <InfoBanner icon={Sprout}>
           <p>{t('register.uploadSamples.beginnerNote')}</p>
         </InfoBanner>
@@ -961,20 +802,13 @@ function StepUploadSamples({ values, update, error }) {
           type="file"
           accept="image/*"
           multiple
-          onChange={(e) => {
-            onFiles(e.target.files);
-            e.target.value = '';
-          }}
+          onChange={(e) => onFiles(e.target.files)}
           className="hidden"
         />
-        <div className="flex items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-flame-500/40 bg-flame-500/5 py-9 px-5 cursor-pointer hover:bg-flame-500/10 transition-colors text-center">
-          {compressing ? (
-            <Loader2 className="animate-spin text-flame-600 dark:text-flame-400" size={22} />
-          ) : (
-            <Upload className="text-flame-600 dark:text-flame-400" size={22} />
-          )}
+        <div className="flex items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-flame-500/40 bg-flame-500/5 py-10 px-5 cursor-pointer hover:bg-flame-500/10 transition-colors text-center">
+          <Upload className="text-flame-600 dark:text-flame-400" size={22} />
           <span className="font-extrabold text-flame-700 dark:text-flame-300">
-            {compressing ? t('register.uploadSamples.processing') : t('register.uploadSamples.cta')}
+            {t('register.uploadSamples.cta')}
           </span>
         </div>
       </label>
@@ -982,20 +816,21 @@ function StepUploadSamples({ values, update, error }) {
         {t('register.uploadSamples.hint')}
       </p>
 
+      {/* الوعد بالمقابل — يُوضع عند أعلى نقطة احتكاك ليتحوّل الطلب إلى تبادل */}
       <InfoBanner icon={Sparkles}>
         <p>{t('register.uploadSamples.promise')}</p>
       </InfoBanner>
 
       {values.priorSamples.length > 0 && (
-        <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="mt-5 grid grid-cols-3 gap-3">
           {values.priorSamples.map((s, i) => (
-            <div key={`${s.name}-${i}`} className="relative group rounded-xl overflow-hidden border border-ink-900/10 dark:border-ink-100/10 bg-paper">
+            <div key={i} className="relative group rounded-xl overflow-hidden border border-ink-900/10 dark:border-ink-100/10">
               <img src={s.dataUrl} alt={s.name} className="aspect-square w-full object-cover" />
               <button
                 type="button"
                 onClick={() => removeAt(i)}
                 aria-label={t('common.close')}
-                className="absolute top-1.5 end-1.5 grid h-7 w-7 place-items-center rounded-full bg-ink-900/85 text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                className="absolute top-1.5 end-1.5 grid h-7 w-7 place-items-center rounded-full bg-ink-900/80 text-white opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <X size={14} />
               </button>
@@ -1014,14 +849,60 @@ function StepUploadSamples({ values, update, error }) {
   );
 }
 
-// ═════════════ Step 5: بياناتك الشخصية ═════════════
+
+/**
+ * مستوى الالتزام — أربعة أبواب بالأسماء لا بالأرقام.
+ *
+ * لا يُعرض رقم واحد هنا: تسعير كل دولة يبقى محميًا، ويختار الطالب مداه
+ * المريح قبل أن يرى سعرًا فيُبنى العرض على اختياره هو. والخيار الرابع
+ * مقصود: يمنح من لا يقدر مخرجًا كريمًا قبل أن يصله السعر فيصمت.
+ */
+function StepInvestment({ values, update }) {
+  const { t } = useTranslation();
+  const options = [
+    { id: 'A', icon: Sprout },
+    { id: 'B', icon: Award },
+    { id: 'C', icon: Rocket },
+    { id: 'D', icon: Heart },
+  ];
+
+  return (
+    <>
+      <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">
+        {t('register.steps.investment')}
+      </h3>
+      <p className="mt-3 text-base leading-relaxed text-ink-700 dark:text-ink-200">
+        {t('register.investment.question')}
+      </p>
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        {options.map((o) => (
+          <ChoiceCard
+            key={o.id}
+            icon={o.icon}
+            title={t(`register.investment.options.${o.id}.title`)}
+            desc={t(`register.investment.options.${o.id}.desc`)}
+            active={values.path === o.id}
+            onClick={() => update({ path: o.id })}
+          />
+        ))}
+      </div>
+
+      <InfoBanner>
+        <p>{t('register.investment.note')}</p>
+      </InfoBanner>
+    </>
+  );
+}
+
 function StepInfo({ values, update, errors }) {
   const { t, i18n } = useTranslation();
   const isAr = (i18n.language || 'ar').startsWith('ar');
 
+  // سنوات 1960 → 2026 تنازليًا (الأحدث أعلى القائمة)
   const years = useMemo(() => {
     const arr = [];
-    for (let y = new Date().getFullYear(); y >= 1950; y--) arr.push(y);
+    for (let y = new Date().getFullYear(); y >= 1960; y--) arr.push(y);
     return arr;
   }, []);
 
@@ -1029,7 +910,7 @@ function StepInfo({ values, update, errors }) {
     <>
       <h3 className="text-2xl font-extrabold text-ink-900 dark:text-ink-100">{t('register.steps.info')}</h3>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <Field icon={User} label={t('register.fields.name')} value={values.name} onChange={(v) => update({ name: v })} error={errors.name} />
+        <Field icon={User} label={t('register.fields.name')}  value={values.name}  onChange={(v) => update({ name: v })}  error={errors.name} />
         <Field icon={Mail} label={t('register.fields.email')} type="email" dir="ltr" value={values.email} onChange={(v) => update({ email: v })} error={errors.email} />
 
         <PhoneField
@@ -1040,132 +921,79 @@ function StepInfo({ values, update, errors }) {
           error={errors.phone}
         />
 
-        <CountrySelectField
-          icon={Flag}
-          label={t('register.fields.nationality')}
-          placeholder={t('register.fields.nationalityPlaceholder')}
-          value={values.nationality}
-          onChange={(v) => update({ nationality: v })}
-          error={errors.nationality}
-          isAr={isAr}
-          t={t}
-        />
+        {/* دولة الإقامة — القائمة العربية ثم بقية دول العالم، مرتّبة أبجديًا */}
+        <label className="block sm:col-span-2">
+          <span className="block text-sm font-bold text-ink-700 dark:text-ink-200 mb-2">
+            {t('register.fields.residenceCountry')}
+          </span>
+          <div
+            className={`group flex items-center gap-3 rounded-2xl border bg-paper/80 dark:bg-[#1E120A]/80 px-4 transition-colors ${
+              errors.country ? 'border-flame-500/70' : 'border-ink-900/10 dark:border-ink-100/10 focus-within:border-flame-500'
+            }`}
+          >
+            <Globe className="text-ink-500 group-focus-within:text-flame-500 transition-colors" size={18} />
+            <select
+              value={values.country}
+              onChange={(e) => update({ country: e.target.value })}
+              className="w-full bg-transparent py-3.5 outline-none text-ink-900 dark:text-ink-100 appearance-none"
+            >
+              <option value="" disabled>{t('register.fields.countryPlaceholder')}</option>
+              <optgroup label={t('register.fields.arabCountries')}>
+                {ARAB_COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code}>{isAr ? c.ar : c.en}</option>
+                ))}
+              </optgroup>
+              <optgroup label={t('register.fields.restCountries')}>
+                {REST_COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code}>{isAr ? c.ar : c.en}</option>
+                ))}
+              </optgroup>
+            </select>
+            <ChevronDown size={16} className="text-ink-500" />
+          </div>
+          {errors.country && <span className="mt-1.5 inline-block text-xs text-flame-600">{errors.country}</span>}
+        </label>
 
-        <CountrySelectField
-          icon={Globe}
-          label={t('register.fields.residenceCountry')}
-          placeholder={t('register.fields.countryPlaceholder')}
-          value={values.country}
-          onChange={(v) => update({ country: v })}
-          error={errors.country}
-          isAr={isAr}
-          t={t}
-        />
-
-        <div>
-          <label className="block text-sm font-bold text-ink-700 dark:text-ink-200 mb-2">
+        {/* سنة الميلاد وحدها — العمر هو كل ما نستخدمه، واليوم والشهر احتكاك بلا مقابل */}
+        <div className="sm:col-span-2">
+          <span className="block text-sm font-bold text-ink-700 dark:text-ink-200 mb-2">
             {t('register.fields.birthYear')}
-          </label>
+          </span>
           <div
             className={`rounded-2xl border bg-paper/80 dark:bg-[#1E120A]/80 px-3 py-1 transition-colors ${
               errors.birth ? 'border-flame-500/70' : 'border-ink-900/10 dark:border-ink-100/10 focus-within:border-flame-500'
             }`}
           >
-            <DateSelect
-              icon={Calendar}
-              ariaLabel={t('register.fields.birthYear')}
-              value={values.birthYear}
-              onChange={(v) => update({ birthYear: toLatinDigits(v) })}
-              options={years}
-              placeholder={t('register.fields.yearPlaceholder')}
-            />
+            <DateSelect icon={Calendar} value={values.birthYear} onChange={(v) => update({ birthYear: v })} options={years} placeholder={t('register.fields.year')} />
           </div>
           {errors.birth && <span className="mt-1.5 inline-block text-xs text-flame-600">{errors.birth}</span>}
-        </div>
-
-        <div>
-          <label className="block text-sm font-bold text-ink-700 dark:text-ink-200 mb-2">
-            {t('register.fields.referralSource')}
-          </label>
-          <div
-            className={`group flex items-center gap-3 rounded-2xl border bg-paper/80 dark:bg-[#1E120A]/80 px-4 transition-colors ${
-              errors.referralSource ? 'border-flame-500/70' : 'border-ink-900/10 dark:border-ink-100/10 focus-within:border-flame-500'
-            }`}
-          >
-            <Share2 className="text-ink-500 group-focus-within:text-flame-500 transition-colors shrink-0" size={18} />
-            <select
-              value={values.referralSource}
-              onChange={(e) => update({ referralSource: e.target.value })}
-              className="w-full bg-transparent py-3.5 outline-none text-ink-900 dark:text-ink-100 appearance-none"
-            >
-              <option value="" disabled>{t('register.fields.referralPlaceholder')}</option>
-              {REFERRAL_SOURCES.map((src) => (
-                <option key={src} value={src}>{t(`register.referralSources.${src}`)}</option>
-              ))}
-            </select>
-            <ChevronDown size={16} className="text-ink-500 shrink-0" />
-          </div>
-          {errors.referralSource && <span className="mt-1.5 inline-block text-xs text-flame-600">{errors.referralSource}</span>}
         </div>
       </div>
     </>
   );
 }
 
-function CountrySelectField({ icon: Icon, label, placeholder, value, onChange, error, isAr, t }) {
-  return (
-    <label className="block">
-      <span className="block text-sm font-bold text-ink-700 dark:text-ink-200 mb-2">{label}</span>
-      <div
-        className={`group flex items-center gap-3 rounded-2xl border bg-paper/80 dark:bg-[#1E120A]/80 px-4 transition-colors ${
-          error ? 'border-flame-500/70' : 'border-ink-900/10 dark:border-ink-100/10 focus-within:border-flame-500'
-        }`}
-      >
-        <Icon className="text-ink-500 group-focus-within:text-flame-500 transition-colors shrink-0" size={18} />
-        <select
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-full bg-transparent py-3.5 outline-none text-ink-900 dark:text-ink-100 appearance-none"
-        >
-          <option value="" disabled>{placeholder}</option>
-          <optgroup label={t('register.fields.arabCountries')}>
-            {ARAB_COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>{isAr ? c.ar : c.en}</option>
-            ))}
-          </optgroup>
-          <optgroup label={t('register.fields.restCountries')}>
-            {REST_COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>{isAr ? c.ar : c.en}</option>
-            ))}
-          </optgroup>
-        </select>
-        <ChevronDown size={16} className="text-ink-500 shrink-0" />
-      </div>
-      {error && <span className="mt-1.5 inline-block text-xs text-flame-600">{error}</span>}
-    </label>
-  );
-}
-
-function DateSelect({ icon: Icon, value, onChange, options, placeholder, ariaLabel }) {
+function DateSelect({ icon: Icon, value, onChange, options, placeholder }) {
   return (
     <div className="flex items-center gap-2 rounded-xl px-2">
       {Icon && <Icon size={16} className="text-ink-500 shrink-0" />}
       <select
-        aria-label={ariaLabel || placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-transparent py-3 outline-none text-ink-900 dark:text-ink-100 appearance-none text-center font-bold tabular-nums"
+        className="w-full bg-transparent py-3 outline-none text-ink-900 dark:text-ink-100 appearance-none text-center font-bold"
       >
         <option value="" disabled>{placeholder}</option>
-        {options.map((opt) => (
-          <option key={opt} value={opt}>{opt}</option>
-        ))}
+        {options.map((opt) => {
+          const v = typeof opt === 'object' ? opt.value : opt;
+          const lbl = typeof opt === 'object' ? opt.label : opt;
+          return <option key={v} value={v}>{lbl}</option>;
+        })}
       </select>
     </div>
   );
 }
 
-function Field({ icon: Icon, label, type = 'text', value, onChange, error, dir }) {
+function Field({ icon: Icon, label, type = 'text', value, onChange, error, dir, min, max }) {
   return (
     <label className="block">
       <span className="block text-sm font-bold text-ink-700 dark:text-ink-200 mb-2">{label}</span>
@@ -1174,10 +1002,12 @@ function Field({ icon: Icon, label, type = 'text', value, onChange, error, dir }
           error ? 'border-flame-500/70' : 'border-ink-900/10 dark:border-ink-100/10 focus-within:border-flame-500'
         }`}
       >
-        <Icon className="text-ink-500 group-focus-within:text-flame-500 transition-colors shrink-0" size={18} />
+        <Icon className="text-ink-500 group-focus-within:text-flame-500 transition-colors" size={18} />
         <input
           type={type}
           dir={dir}
+          min={min}
+          max={max}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="w-full bg-transparent py-3.5 outline-none text-ink-900 dark:text-ink-100 placeholder:text-ink-500/70"
@@ -1188,31 +1018,30 @@ function Field({ icon: Icon, label, type = 'text', value, onChange, error, dir }
   );
 }
 
-// ═════════════ Step 6: المراجعة ═════════════
-function StepReview({ values, activeTracks }) {
+function StepReview({ values }) {
   const { t, i18n } = useTranslation();
   const isAr = (i18n.language || 'ar').startsWith('ar');
-  const residenceCountry = findCountry(values.country);
-  const nationalityCountry = findCountry(values.nationality);
-  const trackObj = activeTracks.find((tr) => tr.code === values.track);
-  const trackLabel = (isAr ? trackObj?.title : trackObj?.title_en) || (values.track ? t(`register.tracks.${values.track}.title`) : '—');
-  const normalizedPhone = normalizePhoneE164(values.phoneCode, values.phoneNumber);
+  const c = findCountry(values.country);
 
   const rows = [
     values.filter && { label: t('register.summary.filter'), value: t(`register.filters.${values.filter}.title`) },
-    values.goal && { label: t('register.summary.goal'), value: t(`register.goals.${values.goal}.title`) },
-    values.priorExperience && { label: t('register.summary.priorExperience'), value: t(`register.priorExperience.${values.priorExperience}.title`) },
+    values.goal   && { label: t('register.summary.goal'),   value: t(`register.goals.${values.goal}.title`) },
+    values.track  && { label: t('register.summary.track'),  value: t(`register.tracks.${values.track}.title`) },
     { label: t('register.summary.scripts'), value: values.scripts.map((s) => t(`scripts.${s}`)).join(' + ') || '—' },
-    values.track && { label: t('register.summary.track'), value: trackLabel },
     values.plan && {
       label: t('register.summary.plan'),
-      value: `${t(`register.plan.options.${values.plan}.title`)} (${t(`register.plan.durations.${values.plan}`)})`,
+      value: t(`register.plan.options.${values.plan}.title`),
     },
-    { label: t('register.summary.samplesCount'), value: String(values.priorSamples.length) },
-    nationalityCountry && { label: t('register.fields.nationality'), value: isAr ? nationalityCountry.ar : nationalityCountry.en },
-    residenceCountry && { label: t('register.fields.residenceCountry'), value: isAr ? residenceCountry.ar : residenceCountry.en },
-    values.birthYear && { label: t('register.fields.birthYear'), value: String(values.birthYear) },
-    values.referralSource && { label: t('register.fields.referralSource'), value: t(`register.referralSources.${values.referralSource}`) },
+    values.priorExperience && {
+      label: t('register.summary.priorExperience'),
+      value: t(`register.priorExperience.${values.priorExperience}.title`),
+    },
+    // الأستاذ لا يُعرض هنا: الإدارة هى من توزّع بعد مراجعة النموذج والميزانية
+    values.path && {
+      label: t('register.summary.investment'),
+      value: t(`register.investment.options.${values.path}.title`),
+    },
+    c && { label: t('register.fields.residenceCountry'), value: isAr ? c.ar : c.en },
   ].filter(Boolean);
 
   return (
@@ -1225,10 +1054,10 @@ function StepReview({ values, activeTracks }) {
             <span className="text-sm font-extrabold text-ink-900 dark:text-ink-100 text-end">{r.value}</span>
           </li>
         ))}
-        <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+        <li className="flex items-center justify-between gap-3 px-5 py-3.5">
           <span className="text-sm font-bold text-ink-600 dark:text-ink-300">{values.name}</span>
-          <span className="text-sm font-bold text-ink-700 dark:text-ink-200 tabular-nums" dir="ltr">
-            {values.email} · {normalizedPhone || `${values.phoneCode}${values.phoneNumber}`}
+          <span className="text-sm font-bold text-ink-700 dark:text-ink-200" dir="ltr">
+            {values.email} · {values.phoneCode} {values.phoneNumber}
           </span>
         </li>
       </ul>
@@ -1236,21 +1065,28 @@ function StepReview({ values, activeTracks }) {
   );
 }
 
-// ═════════════ Success Screen (#7.8) ═════════════
-function Success({ values, activeTracks, referenceCode, reset }) {
-  const { t, i18n } = useTranslation();
-  const isAr = (i18n.language || 'ar').startsWith('ar');
-  const trackObj = activeTracks.find((tr) => tr.code === values.track);
-  const trackName = (isAr ? trackObj?.title : trackObj?.title_en) || (values.track ? t(`register.tracks.${values.track}.title`) : null);
+/**
+ * شاشة النجاح — ترشيح لا شكر.
+ *
+ * كانت تقول «شكرًا، سنتواصل خلال ٢٤ ساعة» فينتهى الحماس عند لا شىء.
+ * صارت تُسمّى المسار المقترح والمعلم المرشَّح، وتَعِد بمُخرَج محدد
+ * (تقييم الخط) بموعد محدد — فيتحوّل الانتظار من فتور إلى ترقّب،
+ * ويصل السعر لاحقًا كتوصية مبنية على هذا الترشيح لا كمفاجأة.
+ */
+function Success({ values, reset }) {
+  const { t } = useTranslation();
+
+  const trackName = values.track ? t(`register.tracks.${values.track}.title`) : null;
   const scriptNames = values.scripts.map((s) => t(`scripts.${s}`)).join(' + ');
 
   const rows = [
-    trackName && { label: t('register.summary.track'), value: trackName },
+    trackName   && { label: t('register.summary.track'),   value: trackName },
     scriptNames && { label: t('register.summary.scripts'), value: scriptNames },
     values.plan && {
       label: t('register.summary.plan'),
-      value: `${t(`register.plan.options.${values.plan}.title`)} (${t(`register.plan.durations.${values.plan}`)})`,
+      value: t(`register.plan.options.${values.plan}.title`),
     },
+    // الأستاذ يُحدَّد من الإدارة بعد الاطّلاع على النموذج — لا نَعِد باسم بعينه
     { label: t('register.summary.teacher'), value: t('register.fields.teacherAuto') },
   ].filter(Boolean);
 
@@ -1265,7 +1101,7 @@ function Success({ values, activeTracks, referenceCode, reset }) {
         <motion.span
           initial={{ scale: 0 }}
           animate={{ scale: 1 }}
-          transition={{ type: 'spring', stiffness: 200, delay: 0.15 }}
+          transition={{ type: 'spring', stiffness: 200, delay: 0.2 }}
           className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-flame-500 text-white shadow-flame"
         >
           <Check size={36} />
@@ -1276,18 +1112,11 @@ function Success({ values, activeTracks, referenceCode, reset }) {
         <p className="mt-3 mx-auto max-w-md leading-relaxed text-ink-700 dark:text-ink-200">
           {t('register.successBody', { name: values.name })}
         </p>
-
-        {referenceCode && (
-          <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-flame-500/40 bg-flame-500/10 px-4 py-2 text-sm font-extrabold text-flame-700 dark:text-flame-300">
-            <Hash size={15} />
-            <span>{t('register.success.referenceCode')}:</span>
-            <span dir="ltr" className="tabular-nums font-black">{referenceCode}</span>
-          </div>
-        )}
       </div>
 
-      <div className="mt-7 rounded-2xl border border-flame-500/30 bg-flame-500/5 p-5">
-        <p className="text-[11px] font-bold tracking-[0.14em] uppercase text-flame-600 dark:text-flame-400">
+      {/* الترشيح — يُمهّد للسعر قبل وصوله */}
+      <div className="mt-8 rounded-2xl border border-flame-500/30 bg-flame-500/5 p-5">
+        <p className="text-[11px] font-bold tracking-[0.18em] uppercase text-flame-600 dark:text-flame-400">
           {t('register.success.recommendationLabel')}
         </p>
         <ul className="mt-3 divide-y divide-ink-900/10 dark:divide-ink-100/10">
@@ -1300,9 +1129,10 @@ function Success({ values, activeTracks, referenceCode, reset }) {
         </ul>
       </div>
 
+      {/* الوعد بموعد ومُخرَج محددين */}
       <div className="mt-4 flex items-start gap-3 rounded-2xl border border-ink-900/10 dark:border-ink-100/10 bg-paper/70 dark:bg-[#1a0e08] p-5">
         <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-flame-500 text-white">
-          <Clock size={17} />
+          <Sparkles size={17} />
         </span>
         <div>
           <p className="font-extrabold text-ink-900 dark:text-ink-100">

@@ -22,7 +22,7 @@ const SOCIAL_META = [
   { key: 'whatsapp',  icon: MessageCircle, label: 'WhatsApp' },
 ];
 
-const DEFAULT_EMAIL = 'info@tasheehacademy.cloud';
+const DEFAULT_EMAIL = 'tasheeh.online@gmail.com';
 
 const buildWhatsappUrl = (raw) => {
   if (!raw) return '';
@@ -105,7 +105,7 @@ export function Footer() {
               {(i18n?.language || 'ar').startsWith('ar') ? 'سياسة الخصوصية' : 'Privacy Policy'}
             </a>
           </div>
-          <p className="text-sm text-ink-100/80">{t('footer.motto')}</p>
+          <p className="text-sm text-ink-100/80">Tasheeh — Where letters become art.</p>
         </div>
       </div>
     </footer>

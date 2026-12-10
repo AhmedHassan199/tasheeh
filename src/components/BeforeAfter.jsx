@@ -80,11 +80,6 @@ export function BeforeAfterSection() {
             <img
               src={hero.after}
               alt={hero.name || ''}
-              onError={(e) => {
-                if (e.currentTarget.dataset.fallbackApplied) return;
-                e.currentTarget.dataset.fallbackApplied = '1';
-                e.currentTarget.src = '/logo.jpg';
-              }}
               className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
             />
             <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink-900/85 via-ink-900/20 to-transparent" />

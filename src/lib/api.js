@@ -27,10 +27,7 @@ async function getJson(path, { signal } = {}) {
       return null;
     }
     const payload = await res.json();
-    if (payload && typeof payload === 'object' && 'ok' in payload) {
-      return payload.ok ? (payload.data ?? payload) : null;
-    }
-    return payload;
+    return payload?.ok ? payload.data : null;
   } catch (e) {
     if (e.name === 'AbortError') return null;
     console.warn(`[api] ${path} →`, e.message);
@@ -48,32 +45,19 @@ export const api = {
   features:     (opts) => getJson('/features',      opts),
   services:     (opts) => getJson('/services',      opts),
 
-  /** إرسال طلب تسجيل جديد. يُرجع كائن النتيجة متضمّنًا reference_code عند النجاح أو null عند الفشل. */
+  /** إرسال طلب تسجيل جديد. ترجع true عند النجاح. */
   async sendLead(payload) {
-    if (!API_BASE) return null;
+    if (!API_BASE) return false;
     try {
       const res = await fetch(`${API_BASE}/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        return {
-          ok: false,
-          message: json?.message || null,
-          errors: json?.errors || null,
-        };
-      }
-      return {
-        ok: true,
-        lead_id: json?.lead_id ?? json?.data?.lead_id ?? null,
-        reference_code: json?.reference_code ?? json?.data?.reference_code ?? null,
-        message: json?.message ?? json?.data?.message ?? null,
-      };
+      return res.ok;
     } catch (e) {
       console.warn('[api] /leads →', e.message);
-      return null;
+      return false;
     }
   },
 };

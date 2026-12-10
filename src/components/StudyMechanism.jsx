@@ -11,7 +11,6 @@ import { ClickHint } from './ClickHint.jsx';
 import { HorizontalSlider } from './HorizontalSlider.jsx';
 import { useModalHistory } from '../hooks/useModalHistory.js';
 import { STUDENT_GUIDE_URL } from '../data/teachers.js';
-import { StudentGuideModal } from './StudentGuideModal.jsx';
 import { api } from '../lib/api.js';
 import { useApiData } from '../hooks/useApiData.js';
 
@@ -81,7 +80,6 @@ export function StudyMechanism({ onPickService }) {
   const { t } = useTranslation();
   const services = useServices();
   const [active, setActive] = useState(null);
-  const [guideOpen, setGuideOpen] = useState(false);
   const activeService = services.find((s) => s.code === active);
 
   return (
@@ -167,14 +165,15 @@ export function StudyMechanism({ onPickService }) {
               {t('mechanism.guideLine')}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setGuideOpen(true)}
+          <a
+            href={STUDENT_GUIDE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             className="btn-flame whitespace-nowrap"
           >
             <FileDown size={18} />
             {t('mechanism.downloadGuide')}
-          </button>
+          </a>
         </motion.div>
       </div>
 
@@ -182,11 +181,6 @@ export function StudyMechanism({ onPickService }) {
         service={activeService}
         onClose={() => setActive(null)}
         onPick={onPickService}
-      />
-
-      <StudentGuideModal
-        open={guideOpen}
-        onClose={() => setGuideOpen(false)}
       />
     </section>
   );
