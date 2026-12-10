@@ -82,7 +82,7 @@ export function PrivacyPage() {
         >
           <span className="eyebrow">أكاديمية تصحيح</span>
           <h1 className="section-title mt-5 text-balance">سياسة الخصوصية</h1>
-          <p className="mt-4 text-sm font-bold text-ink-600/70 dark:text-ink-300/70">آخر تحديث: ديسمبر ٢٠٢٦</p>
+          <p className="mt-4 text-sm font-bold text-ink-600/70 dark:text-ink-300/70">آخر تحديث: ديسمبر 2026</p>
         </motion.div>
 
         <div className="mt-10 space-y-4">

@@ -12,7 +12,7 @@ import Counter from 'yet-another-react-lightbox/plugins/counter';
 import 'yet-another-react-lightbox/styles.css';
 import 'yet-another-react-lightbox/plugins/counter.css';
 import { Ornament } from './Ornament.jsx';
-import { TeacherAvatar } from './TeacherAvatar.jsx';
+import { TeacherAvatar, initialsForName } from './TeacherAvatar.jsx';
 import { useModalHistory } from '../hooks/useModalHistory.js';
 import { teachers as FALLBACK_TEACHERS } from '../data/teachers.js';
 
@@ -22,14 +22,14 @@ export function TeacherModal({ teacher, allTeachers, seen, onSeen, onClose, onSw
   const ALL_TEACHERS = allTeachers && allTeachers.length ? allTeachers : FALLBACK_TEACHERS;
   const [lbIndex, setLbIndex] = useState(-1);
   const [hoveredId, setHoveredId] = useState(null);
+  const [portraitFailed, setPortraitFailed] = useState(false);
   const scrollRef = useRef(null);
 
-  // عند تبديل الأستاذ: ارجع لأعلى المودال علشان المستخدم يشوف بياناته الجديدة فورًا،
-  // وامسح حالة الـ hover (وإلا الأفاتار اللى ضغطته يفضل dim).
   useEffect(() => {
     if (!teacher) return;
-    onSeen?.(teacher.slug); // الأستاذ المعروض = مستكشَف (يخفت إطاره فى كل الشرائط)
+    onSeen?.(teacher.slug);
     setHoveredId(null);
+    setPortraitFailed(!teacher.image);
     setLbIndex(-1);
     if (scrollRef.current) {
       scrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
@@ -98,8 +98,19 @@ export function TeacherModal({ teacher, allTeachers, seen, onSeen, onClose, onSw
               {/* Header — image + name + scripts (مدمج على الموبايل، عمودان على الديسكتوب) */}
               <div className="grid gap-0 md:grid-cols-12">
                 {/* الصورة — أصغر على الموبايل (16:10) علشان ما تاخدش الشاشة كلها */}
-                <div className="relative md:col-span-5 aspect-[16/10] md:aspect-auto md:min-h-[420px] overflow-hidden">
-                  <img src={teacher.image} alt={namePlain} className="absolute inset-0 h-full w-full object-cover" />
+                <div className="relative md:col-span-5 aspect-[16/10] md:aspect-auto md:min-h-[420px] overflow-hidden bg-gradient-to-br from-flame-500 to-flame-700">
+                  {!portraitFailed && teacher.image ? (
+                    <img
+                      src={teacher.image}
+                      alt={namePlain}
+                      onError={() => setPortraitFailed(true)}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 grid place-items-center text-white text-6xl font-black select-none">
+                      {initialsForName(namePlain)}
+                    </div>
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-ink-900/85 via-ink-900/20 to-transparent md:bg-gradient-to-l" />
                   <div className="absolute inset-x-5 bottom-5 md:hidden">
                     <p className="text-xs font-bold tracking-wider text-white/85">{prefix}</p>
