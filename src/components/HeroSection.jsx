@@ -2,20 +2,31 @@ import { motion } from 'framer-motion';
 import { ArrowDown, Sparkles, GraduationCap, BookOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSiteContent } from '../context/SiteContent.jsx';
+import { teachers as FALLBACK_TEACHERS } from '../data/teachers.js';
+import { api } from '../lib/api.js';
+import { useApiData } from '../hooks/useApiData.js';
 
 const fadeUp = { initial: { y: 28, opacity: 0 }, animate: { y: 0, opacity: 1 } };
 
 export function HeroSection() {
   const { t } = useTranslation();
   const override = useSiteContent('hero');
+  const { data: teachers } = useApiData(api.teachers, FALLBACK_TEACHERS);
+  const teacherCount = Array.isArray(teachers) && teachers.length ? teachers.length : FALLBACK_TEACHERS.length;
 
-  // الإحصائيات: من admin لو متاحة، وإلا من i18n الافتراضى.
+  const baseInstructorsStat = t('hero.stats.instructors', { returnObjects: true });
+  const dynamicTeacherValue = `+${teacherCount}`;
+  const isInstructorStat = (stat) =>
+    stat?.key === 'instructors' ||
+    /أستاذ|أساتذة|معلم|instructor|teacher|master/i.test(String(stat?.label || ''));
+
+  // الإحصائيات: من admin لو متاحة مع تحديث عدد الأساتذة ديناميكيًا، وإلا من i18n.
   const stats = override?.stats?.length
-    ? override.stats
+    ? override.stats.map((s) => (isInstructorStat(s) ? { ...s, value: dynamicTeacherValue } : s))
     : [
-        t('hero.stats.founded',     { returnObjects: true }),
-        t('hero.stats.instructors', { returnObjects: true }),
-        t('hero.stats.countries',   { returnObjects: true }),
+        t('hero.stats.founded', { returnObjects: true }),
+        { ...baseInstructorsStat, value: dynamicTeacherValue },
+        t('hero.stats.countries', { returnObjects: true }),
       ];
 
   const heroTitle  = override?.title  || t('hero.title');
@@ -142,6 +153,7 @@ function BrandVideo() {
       <div className="relative h-full w-full overflow-hidden rounded-[28px] border border-flame-500/30 bg-flame-500 shadow-ink">
         <video
           src="/tasheeh.mp4"
+          poster="/logo.jpg"
           autoPlay
           muted
           loop

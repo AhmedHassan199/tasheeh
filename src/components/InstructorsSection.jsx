@@ -142,7 +142,7 @@ export function InstructorsSection({ onRegisterWithTeacher }) {
               التمرير الأفقى native (snap)، والتمرير الرأسى للصفحة يبقى حرًّا تمامًا. */}
           <div
             ref={scrollerRef}
-            className="flex gap-6 overflow-x-auto px-[19%] sm:px-0 sm:justify-center sm:gap-10 sm:overflow-visible scroll-smooth snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="flex gap-5 overflow-x-auto px-12 sm:px-0 sm:flex-wrap sm:justify-center sm:gap-10 sm:overflow-visible scroll-smooth snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <AnimatePresence mode="popLayout" initial={false}>
               {visible.map((teacher) => (
@@ -153,7 +153,7 @@ export function InstructorsSection({ onRegisterWithTeacher }) {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.92 }}
                   transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                  className="flex shrink-0 basis-[62%] justify-center snap-center sm:basis-auto"
+                  className="flex shrink-0 basis-[72%] justify-center snap-center sm:basis-auto"
                 >
                   <TeacherAvatar
                     teacher={teacher}
