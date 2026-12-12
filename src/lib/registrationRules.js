@@ -26,11 +26,6 @@ export const REGISTRATION_PLANS = [
   { id: 'annual',    months: 12, sessions: 48 },
 ];
 
-const VALID_COMBOS = [
-  ['naskh', 'thuluth'].sort().join('|'),
-  ['diwani', 'ruqaa'].sort().join('|'),
-];
-
 const FOUNDATION_SCRIPTS = ['naskh', 'ruqaa'];
 
 /**
@@ -132,35 +127,6 @@ export function visibleScriptsFor(track = null, apiPayload = null) {
     }
     return { ...s, selectable: true, disabledReason: null };
   });
-}
-
-export function canAddScript(selected, candidate, track = null) {
-  if (track === 'foundation') {
-    if (!FOUNDATION_SCRIPTS.includes(candidate)) {
-      return { ok: false, reason: 'foundation-not-supported' };
-    }
-    if (selected.length >= 1 && !selected.includes(candidate)) {
-      return { ok: false, reason: 'foundation-single-only' };
-    }
-    return { ok: true };
-  }
-
-  const script = SCRIPTS.find((s) => s.id === candidate);
-  if (!script) return { ok: false, reason: 'invalid-combination' };
-  if (!script.active) return { ok: false, reason: 'ruqaa-soon' };
-  if (selected.includes(candidate)) return { ok: true };
-  if (selected.length >= 2) return { ok: false, reason: 'max-two-scripts' };
-  if (script.exclusive && selected.length > 0) return { ok: false, reason: 'jali-must-be-solo' };
-  if (selected.some((id) => SCRIPTS.find((s) => s.id === id)?.exclusive)) {
-    return { ok: false, reason: 'jali-locked' };
-  }
-  if (selected.length === 1) {
-    const combo = [...selected, candidate].sort().join('|');
-    if (!VALID_COMBOS.includes(combo)) {
-      return { ok: false, reason: 'invalid-combination' };
-    }
-  }
-  return { ok: true };
 }
 
 export function teachersForScripts(teachers, selectedScripts) {
