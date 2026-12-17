@@ -536,7 +536,14 @@
       "referralSource": "Please tell us how you found Tasheeh Academy",
       "scriptsRequired": "Please select a script",
       "samplesRequired": "Uploading at least 1 writing sample is mandatory",
-      "submitFailed": "Could not submit — please try again."
+      "submitFailed": "Could not submit — please try again.",
+      "submitNotConfigured": "Submission is not available from this page right now. Your details are still kept here; please try again later or contact the academy.",
+      "submitNetwork": "Could not reach the server and your request was not confirmed. Your details are still kept here; check your connection and try again.",
+      "submitUncertain": "We did not receive a confirmation, though your request may still have arrived. If a confirmation email reaches you, do not resubmit; otherwise try again — your details are still kept here.",
+      "submitValidation": "Some details were not accepted. Go back to the relevant step, correct them, and submit again.",
+      "submitRateLimited": "Too many attempts in a short time. Wait until the submit button is available again, then try; your details are still kept here.",
+      "submitClosed": "Website registration is temporarily paused. Your details are still kept on this page; please try again later.",
+      "submitConflict": "We already received a request from this same submission with different answers, so your first request is on file and no duplicate was created. To change or confirm its details, contact the academy."
     },
     "summary": {
       "filter": "Focus",
@@ -556,7 +563,30 @@
     },
     "successTitle": "Application Received",
     "successBody": "We have received your registration request successfully and will follow up with the details soon.",
-    "anotherSubmission": "Submit another application"
+    "anotherSubmission": "Submit another application",
+    "draft": {
+      "restored": "We restored the answers saved on this device from your previous visit. You can continue where you left off.",
+      "dismiss": "OK",
+      "reselectSamples": "Your writing sample images are not saved on the device for privacy, so please select them again before submitting.",
+      "goToSamples": "Select images",
+      "pendingUncertain": "We could not confirm receipt of your previous application. Check your email before trying again. If you received confirmation, do not resubmit.",
+      "storageFailed": "Your answers could not be saved on this device (possibly private browsing or browser settings). Keep this page open until you submit.",
+      "privacyNote": "Your answers (without images) are saved on this device only until your request is submitted successfully or you clear them, and are deleted automatically 7 days after your last change. On a shared device, clear them when you are done.",
+      "discard": "Clear saved answers",
+      "discardConfirm": "Clear all saved answers and start over?",
+      "discardYes": "Yes, clear them",
+      "cancel": "Cancel",
+      "changedAfterUncertain": "You changed your answers after an unconfirmed attempt. If you received confirmation, contact the academy to update your application. Send the revised answers now?",
+      "sendUpdated": "Send updated answers",
+      "conflictReference": "Registered request number:",
+      "expired": "For your privacy, we removed answers saved on this device more than 7 days ago. Please fill in the form again.",
+      "pendingKept": "Your earlier unconfirmed attempt is still linked to this form on this device and will be reused when you try again. Check your email first; if you received a confirmation, do not resubmit.",
+      "retryIn": "You can try again in {{seconds}} seconds.",
+      "conflictLocked": "Sending from this device is paused to avoid a duplicate request, even after reloading the page. Your answers are still kept here. If you really want to start a separate new request, clear the saved answers first.",
+      "conflictContact": "Contact the academy:",
+      "contactEmail": "Email",
+      "contactWhatsapp": "WhatsApp"
+    }
   },
   "footer": {
     "tagline": "A specialised institution for the Arabic letter. Since 2022, we transmit the authentic methodology — anywhere.",

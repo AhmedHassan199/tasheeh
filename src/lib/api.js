@@ -9,7 +9,12 @@
  *   هكذا الموقع لا ينكسر إذا تعطّل الـ admin؛ يعمل بالبيانات الافتراضية.
  */
 
+import { submitRegistration } from './registrationSubmit.js';
+
 const API_BASE = import.meta.env.VITE_API_BASE || '';
+
+/** عنوان الـ API المهيأ (فارغ إن لم يُضبط). */
+export const apiBaseUrl = () => API_BASE;
 
 /** هل الـ API مُهيَّأ؟ */
 export const apiEnabled = () => !!API_BASE;
@@ -48,32 +53,11 @@ export const api = {
   features:     (opts) => getJson('/features',      opts),
   services:     (opts) => getJson('/services',      opts),
 
-  /** إرسال طلب تسجيل جديد. يُرجع كائن النتيجة متضمّنًا reference_code عند النجاح أو null عند الفشل. */
-  async sendLead(payload) {
-    if (!API_BASE) return null;
-    try {
-      const res = await fetch(`${API_BASE}/leads`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        return {
-          ok: false,
-          message: json?.message || null,
-          errors: json?.errors || null,
-        };
-      }
-      return {
-        ok: true,
-        lead_id: json?.lead_id ?? json?.data?.lead_id ?? null,
-        reference_code: json?.reference_code ?? json?.data?.reference_code ?? null,
-        message: json?.message ?? json?.data?.message ?? null,
-      };
-    } catch (e) {
-      console.warn('[api] /leads →', e.message);
-      return null;
-    }
+  /**
+   * إرسال طلب تسجيل جديد بسياسة fail-closed (WEB-REG-FIX).
+   * يُرجع { ok: true, referenceCode } عند نجاح مؤكد فقط، وإلا { ok: false, reason, uncertain, ... }.
+   */
+  sendLead(payload, opts = {}) {
+    return submitRegistration(payload, { ...opts, apiBase: API_BASE, legacyEndpoint: '' });
   },
 };

@@ -32,6 +32,22 @@ const buildWhatsappUrl = (raw) => {
   return digits ? `https://wa.me/${digits}` : '';
 };
 
+/**
+ * قنوات التواصل نفسها التي يعرضها الفوتر (البريد وواتساب)، من محتوى الإدارة أو الافتراضي.
+ * تُستخدم في إرشاد التواصل داخل استمارة التسجيل حتى لا تتكرر العناوين في الكود.
+ */
+export function useContactChannels() {
+  const override = useSiteContent('footer');
+  const adminConfigured = !!(override && override.socials && Object.keys(override.socials).length);
+  const source = adminConfigured ? override.socials : DEFAULT_SOCIALS;
+  return {
+    email: override?.contactEmail || DEFAULT_EMAIL,
+    whatsapp: buildWhatsappUrl(
+      source.whatsapp || override?.contactWhatsapp || (adminConfigured ? '' : DEFAULT_SOCIALS.whatsapp),
+    ),
+  };
+}
+
 export function Footer() {
   const { t, i18n } = useTranslation();
   const override = useSiteContent('footer');

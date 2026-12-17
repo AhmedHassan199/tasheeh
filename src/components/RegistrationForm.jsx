@@ -6,6 +6,7 @@ import {
   Globe, Sparkles, Mic, Video, Zap, Sprout, AlertTriangle,
   Heart, Award, BookOpen, Pen, Palette, Flag, Share2,
   Lightbulb, Upload, X, Calendar, ChevronDown, Clock, Hash,
+  RotateCcw, ShieldCheck, MessageCircle,
 } from 'lucide-react';
 import { ARAB_COUNTRIES, REST_COUNTRIES, findCountry } from '../data/countries.js';
 import {
@@ -20,12 +21,37 @@ import {
 import { Ornament } from './Ornament.jsx';
 import { RichText } from './RichText.jsx';
 import { PhoneField, normalizePhoneE164, toLatinDigits } from './PhoneField.jsx';
-import { api, apiEnabled } from '../lib/api.js';
+import { useContactChannels } from './Footer.jsx';
+import { api, apiBaseUrl } from '../lib/api.js';
+import { failureMessageKey, submitAndSettle } from '../lib/registrationSubmit.js';
+import {
+  INITIAL_VALUES,
+  clearDraft,
+  clearPendingSubmission,
+  hasMeaningfulAnswers,
+  loadPendingSubmission,
+  payloadFingerprint,
+  pendingAfterResult,
+  planSubmissionAttempt,
+  readDraft,
+  sanitizeDraftValues,
+  saveDraft,
+  savePendingSubmission,
+} from '../lib/registrationDraft.js';
 import { useApiData } from '../hooks/useApiData.js';
 
 const LEGACY_ENDPOINT = import.meta.env.VITE_REGISTRATION_ENDPOINT || '';
-const DRAFT_KEY = 'tasheeh_reg_draft_v2';
 const STEPS = ['profile', 'scripts', 'trackPlan', 'samples', 'info', 'review'];
+const SAMPLES_STEP = STEPS.indexOf('samples');
+
+/** localStorage قد يرمي استثناءً في الوضع الخاص أو عند حظر بيانات الموقع. */
+function getStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 const TRACK_ICONS = {
   recorded: Mic,
@@ -54,60 +80,8 @@ const computeAge = (birthYear) => {
   return age > 0 && age < 130 ? age : null;
 };
 
-const initialValues = {
-  filter: '',           // 'art' | 'regular' — no hardcoded default
-  goal: '',             // hobby | intensive | scratch | master
-  priorExperience: '',  // academic | self | scratch
-  track: '',            // recorded | live | intensive | foundation (from active API tracks)
-  trackTouched: false,
-  scripts: [],          // single selected script id
-  plan: '',             // monthly | bimonthly | quarterly | biannual | annual
-  path: 'B',            // optional commitment level kept for API compatibility
-  priorSamples: [],     // [{ name, size, dataUrl }]
-  name: '',
-  email: '',
-  phoneCode: '+20',
-  phoneNumber: '',
-  nationality: '',      // ISO2
-  country: '',          // ISO2 residence country
-  birthYear: '',
-  referralSource: '',   // facebook | instagram | youtube | tiktok | friend | google | other
-};
-
-function loadDraft() {
-  try {
-    const raw = window.localStorage.getItem(DRAFT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      values: { ...initialValues, ...(parsed.values || {}) },
-      stepIdx: Number.isInteger(parsed.stepIdx)
-        ? Math.max(0, Math.min(STEPS.length - 1, parsed.stepIdx))
-        : 0,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function saveDraft(values, stepIdx) {
-  try {
-    // لا نحفظ روابط أو بيانات صور النماذج في التخزين المحلي (ج05-12)
-    const sanitized = { ...values, priorSamples: [] };
-    window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ values: sanitized, stepIdx }));
-  } catch {
-    // Ignore storage failures in restricted browsers
-  }
-}
-
-function clearDraft() {
-  try {
-    window.localStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // ignore
-  }
-}
+// القيم الأولية وقائمة الحقول المسموح بحفظها مصدرها registrationDraft.js
+const freshValues = () => sanitizeDraftValues(INITIAL_VALUES);
 
 /**
  * Compress an uploaded image client-side so thumbnail previews and API
@@ -158,12 +132,56 @@ async function compressImageFile(file) {
 
 export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref) {
   const { t, i18n } = useTranslation();
-  const initialDraft = useMemo(() => loadDraft(), []);
-  const [values, setValues] = useState(() => initialDraft?.values || initialValues);
+  // المسودة المنتهية (أكثر من 7 أيام أو بلا طابع زمني) لا تُستعاد، ويظهر تنبيه بحذفها.
+  // الحذف الفعلي يتم في أول حفظ تلقائي (القيم الفارغة تُزيل المفتاح).
+  const initialDraftState = useMemo(
+    () => readDraft(getStorage(), STEPS.length, Date.now(), { purge: false }),
+    [],
+  );
+  const initialDraft = initialDraftState.draft;
+  const [draftExpired, setDraftExpired] = useState(initialDraftState.expired);
+  const [values, setValues] = useState(() => initialDraft?.values || freshValues());
   const [stepIdx, setStepIdx] = useState(() => initialDraft?.stepIdx || 0);
+  // تنبيه الاستعادة: يظهر فقط عند وجود مسودة محفوظة من زيارة سابقة.
+  const [restoredInfo, setRestoredInfo] = useState(() => (
+    initialDraft ? { samplesCount: initialDraft.samplesCount } : null
+  ));
+  const [storageOk, setStorageOk] = useState(true);
+  const [discardConfirm, setDiscardConfirm] = useState(false);
+  // سجل محاولة غير مؤكدة (مفتاح clientSubmissionId + بصمات الحمولات) — يبقى بعد التحديث.
+  const [pending, setPendingState] = useState(() => loadPendingSubmission(getStorage()));
+  // نسخة في الذاكرة حتى لا يضيع المفتاح إن تعذّر الحفظ المحلي.
+  const pendingRef = useRef(pending);
   const [errors, setErrors] = useState({});
-  const [status, setStatus] = useState('idle'); // idle | submitting | done | error
+  // سجل مقفل بعد 409 يعيد لوحة التعارض نفسها بعد التحديث، فلا تكرار عرضي.
+  const [status, setStatus] = useState(() => (pending?.locked ? 'conflict' : 'idle')); // idle | submitting | done | error | confirmChange | conflict
+  // بعد 429: لا إرسال قبل انقضاء المهلة التي طلبها الخادم (Retry-After أو دقيقة افتراضيًا).
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const contact = useContactChannels();
   const [submissionMeta, setSubmissionMeta] = useState({ referenceCode: '' });
+  const [submitFailure, setSubmitFailure] = useState(null);
+  // قفل متزامن يمنع إرسالين متوازيين بنقرتين سريعتين قبل أن يُعاد رسم الزر معطّلًا.
+  const submitLockRef = useRef(false);
+
+  useEffect(() => {
+    if (!cooldownUntil) return undefined;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowTick(now);
+      if (now >= cooldownUntil) setCooldownUntil(0);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownUntil]);
+  const cooldownSec = cooldownUntil ? Math.max(0, Math.ceil((cooldownUntil - nowTick) / 1000)) : 0;
+  const locked = !!pending?.locked;
+
+  function setPending(next) {
+    pendingRef.current = next;
+    setPendingState(next);
+    const ok = next ? savePendingSubmission(getStorage(), next) : (clearPendingSubmission(getStorage()), true);
+    if (!ok) setStorageOk(false);
+  }
 
   const { data: scriptsPayload } = useApiData(api.scripts, null);
   const { data: servicesPayload } = useApiData(api.services, null);
@@ -183,21 +201,12 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
     [values.track, scriptsPayload],
   );
 
-  // Sync draft automatically whenever form values or active step change, and clear on tab close
+  // المسودة (بلا صور) تُحفظ مع كل تغيير وتبقى بعد التحديث أو الإغلاق،
+  // ولا تُمسح إلا بنجاح مؤكد أو بتجاهل صريح من الطالب (WEB-REG-DRAFT).
   useEffect(() => {
     if (status === 'done') return;
-    saveDraft(values, stepIdx);
+    setStorageOk(saveDraft(getStorage(), values, stepIdx));
   }, [values, stepIdx, status]);
-
-  useEffect(() => {
-    const handleLeave = () => clearDraft();
-    window.addEventListener('beforeunload', handleLeave);
-    window.addEventListener('pagehide', handleLeave);
-    return () => {
-      window.removeEventListener('beforeunload', handleLeave);
-      window.removeEventListener('pagehide', handleLeave);
-    };
-  }, []);
 
   // Keep selected track valid if admin deactivated a track dynamically
   useEffect(() => {
@@ -296,30 +305,40 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
     setStepIdx((i) => Math.max(0, i - 1));
   }
 
+  /**
+   * مسح صريح (بعد تأكيد الطالب): يمسح المسودة وسجل المحاولة المعلّقة أو المقفلة ويبدأ من جديد.
+   * هذا هو المسار الوحيد لطلب جديد بمفتاح جديد بعد 409. مهلة 429 لا تُمسح به.
+   */
   function reset() {
-    clearDraft();
-    setValues(initialValues);
+    if (submitLockRef.current) return;
+    clearDraft(getStorage());
+    setPending(null);
+    setValues(freshValues());
     setStepIdx(0);
     setErrors({});
     setSubmissionMeta({ referenceCode: '' });
+    setSubmitFailure(null);
+    setRestoredInfo(null);
+    setDraftExpired(false);
+    setDiscardConfirm(false);
     setStatus('idle');
   }
 
-  async function submit() {
-    const errs = validateStep('info', values, t);
-    setErrors(errs);
-    if (Object.keys(errs).length) return;
+  function goToSamples() {
+    setErrors({});
+    setStepIdx(SAMPLES_STEP);
+  }
 
-    setStatus('submitting');
+  /** يبني الحمولة. التسميات واللغة تُثبَّت على لغة المحاولة الأولى ليبقى المعنى نفسه عند الإعادة. */
+  function buildPayload(lang) {
     const residenceObj = findCountry(values.country);
     const nationalityObj = findCountry(values.nationality);
     const normalizedPhone = normalizePhoneE164(values.phoneCode, values.phoneNumber);
-    const isAr = (i18n.language || 'ar').startsWith('ar');
+    const labelsAr = (lang || 'ar').startsWith('ar');
+    const countryName = residenceObj ? (labelsAr ? residenceObj.ar : residenceObj.en) : values.country;
+    const nationalityName = nationalityObj ? (labelsAr ? nationalityObj.ar : nationalityObj.en) : values.nationality;
 
-    const countryName = residenceObj ? (isAr ? residenceObj.ar : residenceObj.en) : values.country;
-    const nationalityName = nationalityObj ? (isAr ? nationalityObj.ar : nationalityObj.en) : values.nationality;
-
-    const apiPayload = {
+    return {
       name: values.name.trim(),
       email: values.email.trim(),
       phone: normalizedPhone || `${values.phoneCode}${toLatinDigits(values.phoneNumber).replace(/\D+/g, '')}`,
@@ -327,7 +346,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
       nationality: values.nationality,
       referral_source: values.referralSource,
       prior_experience: values.priorExperience,
-      lang: document.documentElement.lang || 'ar',
+      lang,
       filter: values.filter,
       goal: values.goal,
       track: values.track,
@@ -348,33 +367,101 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
         submittedAt: new Date().toISOString(),
       },
     };
+  }
 
-    try {
-      if (apiEnabled()) {
-        const result = await api.sendLead(apiPayload);
-        if (!result || !result.ok) throw new Error('lead-failed');
-        setSubmissionMeta({
-          referenceCode: result.reference_code || '',
-        });
-      } else if (LEGACY_ENDPOINT) {
-        await fetch(LEGACY_ENDPOINT, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(apiPayload),
-        });
-        setSubmissionMeta({
-          referenceCode: '',
-        });
-      } else {
-        await new Promise((r) => setTimeout(r, 700));
-        setSubmissionMeta({
-          referenceCode: '',
-        });
+  /**
+   * @param {{ confirmedChange?: boolean }} opts
+   *  confirmedChange: الطالب أكّد إرسال إجابات معدّلة بعد نتيجة غير مؤكدة (المفتاح نفسه، فيردّ الخادم 409 إن كان الأول قد وصل).
+   * لا يوجد خيار لمفتاح جديد هنا: بعد 409 يبقى الإرسال مقفلًا حتى المسح الصريح.
+   */
+  async function submit({ confirmedChange = false } = {}) {
+    const errs = validateStep('info', values, t);
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+    // صور العيّنات لا تُحفظ في المسودة؛ بعد الاستعادة يجب اختيارها من جديد.
+    if (!values.priorSamples.length) {
+      setErrors({ priorSamples: t('register.errors.samplesRequired') });
+      setStepIdx(SAMPLES_STEP);
+      return;
+    }
+    if (submitLockRef.current) return;
+    if (cooldownUntil && Date.now() < cooldownUntil) return;
+
+    const storage = getStorage();
+    // التخزين أولًا (قد يكون تبويب آخر قفل الطلب)، ثم نسخة الذاكرة إن تعذّر التخزين.
+    const prior = loadPendingSubmission(storage) || pendingRef.current;
+    const currentLang = document.documentElement.lang || 'ar';
+    const lang = prior?.lang || currentLang;
+    const apiPayload = buildPayload(lang);
+    const fingerprint = payloadFingerprint(apiPayload);
+    const attempt = planSubmissionAttempt(prior, fingerprint, { confirmedChange });
+
+    if (attempt.action === 'locked') {
+      // 409 سابق (ولو من تبويب آخر أو قبل التحديث): لا إرسال، لا مفتاح جديد.
+      if (prior !== pendingRef.current) {
+        pendingRef.current = prior;
+        setPendingState(prior);
       }
-      clearDraft();
-      setStatus('done');
-    } catch {
-      setStatus('error');
+      setSubmitFailure(null);
+      setStatus('conflict');
+      return;
+    }
+
+    if (attempt.action === 'needsConfirm') {
+      // تعديل بعد نتيجة غير مؤكدة: لا إرسال صامت، بل تأكيد صريح.
+      setSubmitFailure(null);
+      setStatus('confirmChange');
+      return;
+    }
+
+    const attemptLang = attempt.lang || lang;
+    apiPayload.clientSubmissionId = attempt.id;          // عقد المنصة الجديد (جذر الطلب)
+    apiPayload.meta.clientSubmissionId = attempt.id;     // للتوافق والتتبّع في الإدارة كما كان
+
+    // لا await قبل هذا السطر منذ فحص القفل، فلا سباق بين نقرتين.
+    submitLockRef.current = true;
+    // يُحفظ المفتاح والبصمة قبل الإرسال: لو أُغلقت الصفحة أثناء الطلب تبقى المحاولة «غير مؤكدة»
+    // وتُعاد بالمفتاح نفسه بعد التحديث.
+    setPending({
+      id: attempt.id,
+      lang: attemptLang,
+      fingerprints: attempt.fingerprints.includes(fingerprint)
+        ? attempt.fingerprints
+        : [...attempt.fingerprints, fingerprint],
+      locked: false,
+      referenceCode: '',
+    });
+    setSubmitFailure(null);
+    setStatus('submitting');
+    try {
+      // fail-closed: المسودة لا تُمسح وشاشة النجاح لا تظهر إلا بعد تأكيد حقيقي من الوجهة.
+      await submitAndSettle(
+        apiPayload,
+        { apiBase: apiBaseUrl(), legacyEndpoint: LEGACY_ENDPOINT },
+        {
+          onSuccess: (result) => {
+            setSubmissionMeta({ referenceCode: result.referenceCode || '' });
+            clearDraft(getStorage());
+            setPending(null);
+            setRestoredInfo(null);
+            setDraftExpired(false);
+            setStatus('done');
+          },
+          onFailure: (result) => {
+            // 403/429/422 بعد استجابة ضائعة: يبقى مفتاح المحاولة السابقة (pendingAfterResult).
+            setPending(pendingAfterResult({ ...attempt, lang: attemptLang }, fingerprint, result));
+            if (result?.reason === 'rate_limited') {
+              const until = Date.now() + (result.retryAfterSec || 60) * 1000;
+              setNowTick(Date.now());
+              setCooldownUntil(until);
+            }
+            setSubmitFailure(result);
+            setStatus(result?.reason === 'conflict' ? 'conflict' : 'error');
+          },
+        },
+      );
+    } finally {
+      submitLockRef.current = false;
     }
   }
 
@@ -463,6 +550,21 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                       />
                     </div>
 
+                    <DraftNotices
+                      restoredInfo={restoredInfo}
+                      onDismissRestored={() => setRestoredInfo(null)}
+                      needsSamples={
+                        values.priorSamples.length === 0
+                        && (restoredInfo?.samplesCount > 0 || stepIdx > SAMPLES_STEP)
+                      }
+                      onCurrentSamplesStep={currentStep === 'samples'}
+                      onGoToSamples={goToSamples}
+                      showPending={!!pending && !locked && status === 'idle'}
+                      storageOk={storageOk}
+                      expired={draftExpired}
+                      onDismissExpired={() => setDraftExpired(false)}
+                    />
+
                     <div className="mt-6 sm:mt-7 min-h-[260px]">
                       {currentStep === 'profile' && (
                         <StepProfile
@@ -503,10 +605,49 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                       )}
                     </div>
 
+                    {status === 'confirmChange' && (
+                      <ActionPanel
+                        message={t('register.draft.changedAfterUncertain')}
+                        primaryLabel={t('register.draft.sendUpdated')}
+                        onPrimary={() => submit({ confirmedChange: true })}
+                        secondaryLabel={t('register.draft.cancel')}
+                        onSecondary={() => setStatus('idle')}
+                      />
+                    )}
+
+                    {(status === 'conflict' || locked) && status !== 'submitting' && (
+                      <ConflictPanel
+                        referenceCode={submitFailure?.referenceCode || pending?.referenceCode || ''}
+                        contact={contact}
+                        confirming={discardConfirm}
+                        onDiscard={() => setDiscardConfirm(true)}
+                        onConfirmDiscard={reset}
+                        onCancelDiscard={() => setDiscardConfirm(false)}
+                      />
+                    )}
+
                     {status === 'error' && (
-                      <div className="mt-4 flex items-center gap-2 rounded-xl border border-flame-500/40 bg-flame-500/10 px-4 py-3 text-flame-700 dark:text-flame-300">
-                        <AlertTriangle size={16} />
-                        {t('register.errors.submitFailed')}
+                      <div
+                        role="alert"
+                        className="mt-4 flex items-start gap-2 rounded-xl border border-flame-500/40 bg-flame-500/10 px-4 py-3 text-flame-700 dark:text-flame-300"
+                      >
+                        <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                        <div className="min-w-0">
+                          <p>{t(failureMessageKey(submitFailure))}</p>
+                          {cooldownSec > 0 && (
+                            <p className="mt-1 text-sm font-bold">{t('register.draft.retryIn', { seconds: cooldownSec })}</p>
+                          )}
+                          {pending && !locked && (
+                            <p className="mt-2 text-sm">{t('register.draft.pendingKept')}</p>
+                          )}
+                          {submitFailure?.messages?.length > 0 && (
+                            <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">
+                              {submitFailure.messages.map((msg) => (
+                                <li key={msg}>{msg}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -525,8 +666,8 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                       {currentStep === 'review' ? (
                         <button
                           type="button"
-                          onClick={submit}
-                          disabled={status === 'submitting'}
+                          onClick={() => submit()}
+                          disabled={status === 'submitting' || locked || cooldownSec > 0}
                           className="btn-flame disabled:opacity-70"
                         >
                           {status === 'submitting' ? (
@@ -555,7 +696,45 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                       )}
                     </div>
 
-                    <p className="mt-5 text-center text-xs text-ink-600/80 dark:text-ink-300/80">
+                    <div className="mt-6 flex flex-col items-center gap-2 text-center text-xs text-ink-600/80 dark:text-ink-300/80 sm:flex-row sm:justify-center sm:gap-3">
+                      <span className="inline-flex items-start gap-1.5">
+                        <ShieldCheck size={14} className="mt-0.5 shrink-0" />
+                        <span>{t('register.draft.privacyNote')}</span>
+                      </span>
+                      {/* عند القفل يظهر المسح وتأكيده داخل لوحة التعارض وحدها */}
+                      {locked || status === 'conflict' || !(pending || hasMeaningfulAnswers(values, stepIdx)) ? null : discardConfirm ? (
+                        <span className="inline-flex items-center gap-2">
+                          <span className="font-bold text-ink-800 dark:text-ink-100">{t('register.draft.discardConfirm')}</span>
+                          <button
+                            type="button"
+                            onClick={reset}
+                            disabled={status === 'submitting'}
+                            className="font-bold text-flame-600 dark:text-flame-400 underline underline-offset-4 disabled:opacity-50"
+                          >
+                            {t('register.draft.discardYes')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDiscardConfirm(false)}
+                            className="underline underline-offset-4"
+                          >
+                            {t('register.draft.cancel')}
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setDiscardConfirm(true)}
+                          disabled={status === 'submitting'}
+                          className="inline-flex items-center gap-1 font-bold text-flame-600 dark:text-flame-400 underline underline-offset-4 disabled:opacity-50"
+                        >
+                          <RotateCcw size={12} />
+                          {t('register.draft.discard')}
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="mt-3 text-center text-xs text-ink-600/80 dark:text-ink-300/80">
                       {isAr ? (
                         <>
                           بإرسالك للنموذج، فإنك توافق على{' '}
@@ -642,6 +821,152 @@ function validateStep(step, v, t) {
     if (!v.referralSource) e.referralSource = t('register.errors.referralSource');
   }
   return e;
+}
+
+// ═════════════ draft & submission notices (WEB-REG-DRAFT) ═════════════
+function NoticeRow({ children, action }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-start gap-2 rounded-xl border border-flame-500/30 bg-flame-500/5 px-4 py-2.5 text-sm text-ink-800 dark:text-ink-100">
+      <AlertTriangle size={14} className="mt-1 shrink-0 text-flame-600 dark:text-flame-400" />
+      <p className="min-w-0 flex-1">{children}</p>
+      {action}
+    </div>
+  );
+}
+
+function DraftNotices({
+  restoredInfo, onDismissRestored, needsSamples, onCurrentSamplesStep, onGoToSamples, showPending, storageOk,
+  expired, onDismissExpired,
+}) {
+  const { t } = useTranslation();
+  const linkCls = 'shrink-0 font-bold text-flame-600 dark:text-flame-400 underline underline-offset-4';
+  return (
+    <div aria-live="polite" className="mt-4 empty:hidden">
+      {expired && (
+        <NoticeRow
+          action={(
+            <button type="button" onClick={onDismissExpired} className={linkCls}>
+              {t('register.draft.dismiss')}
+            </button>
+          )}
+        >
+          {t('register.draft.expired')}
+        </NoticeRow>
+      )}
+      {restoredInfo && (
+        <NoticeRow
+          action={(
+            <button type="button" onClick={onDismissRestored} className={linkCls}>
+              {t('register.draft.dismiss')}
+            </button>
+          )}
+        >
+          {t('register.draft.restored')}
+        </NoticeRow>
+      )}
+      {needsSamples && (
+        <NoticeRow
+          action={onCurrentSamplesStep ? null : (
+            <button type="button" onClick={onGoToSamples} className={linkCls}>
+              {t('register.draft.goToSamples')}
+            </button>
+          )}
+        >
+          {t('register.draft.reselectSamples')}
+        </NoticeRow>
+      )}
+      {showPending && <NoticeRow>{t('register.draft.pendingUncertain')}</NoticeRow>}
+      {!storageOk && <NoticeRow>{t('register.draft.storageFailed')}</NoticeRow>}
+    </div>
+  );
+}
+
+/** لوحة 409: الطلب الأول مسجّل؛ لا إرسال آخر ولا مفتاح جديد، بل رقم الطلب والتواصل والمسح الصريح. */
+function ConflictPanel({
+  referenceCode, contact, confirming, onDiscard, onConfirmDiscard, onCancelDiscard,
+}) {
+  const { t } = useTranslation();
+  const linkCls = 'inline-flex items-center gap-1.5 font-bold underline underline-offset-4 hover:text-flame-500';
+  return (
+    <div
+      role="alert"
+      className="mt-4 rounded-xl border border-flame-500/40 bg-flame-500/10 px-4 py-3 text-flame-700 dark:text-flame-300"
+    >
+      <div className="flex items-start gap-2">
+        <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <div className="min-w-0 space-y-2">
+          <p>{t('register.errors.submitConflict')}</p>
+          {referenceCode && (
+            <p className="text-sm font-bold">
+              {t('register.draft.conflictReference')} <span dir="ltr">{referenceCode}</span>
+            </p>
+          )}
+          <p className="text-sm">{t('register.draft.conflictLocked')}</p>
+          {(contact?.email || contact?.whatsapp) && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <span>{t('register.draft.conflictContact')}</span>
+              {contact.email && (
+                <a href={`mailto:${contact.email}`} className={linkCls}>
+                  <Mail size={14} />
+                  <span>{t('register.draft.contactEmail')}</span>
+                  <span dir="ltr">{contact.email}</span>
+                </a>
+              )}
+              {contact.whatsapp && (
+                <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" className={linkCls}>
+                  <MessageCircle size={14} />
+                  <span>{t('register.draft.contactWhatsapp')}</span>
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      {confirming ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-bold">{t('register.draft.discardConfirm')}</span>
+          <button type="button" onClick={onConfirmDiscard} className="btn-flame">
+            {t('register.draft.discardYes')}
+          </button>
+          <button type="button" onClick={onCancelDiscard} className="btn-ghost">
+            {t('register.draft.cancel')}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={onDiscard} className="btn-ghost">
+            <RotateCcw size={14} />
+            {t('register.draft.discard')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActionPanel({ message, detail, primaryLabel, onPrimary, secondaryLabel, onSecondary }) {
+  return (
+    <div
+      role="alert"
+      className="mt-4 rounded-xl border border-flame-500/40 bg-flame-500/10 px-4 py-3 text-flame-700 dark:text-flame-300"
+    >
+      <div className="flex items-start gap-2">
+        <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <div className="min-w-0">
+          <p>{message}</p>
+          {detail && <p className="mt-1 text-sm font-bold">{detail}</p>}
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={onPrimary} className="btn-flame">
+          {primaryLabel}
+        </button>
+        <button type="button" onClick={onSecondary} className="btn-ghost">
+          {secondaryLabel}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 // ═════════════ reusable UI primitives ═════════════
