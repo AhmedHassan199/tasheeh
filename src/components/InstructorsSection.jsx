@@ -14,6 +14,9 @@ import { RichText } from './RichText.jsx';
 // ترتيب عرض الخطوط فى الفلتر (ما هو متاح فقط يظهر)
 const SCRIPT_ORDER = ['naskh', 'thuluth', 'diwani', 'jali', 'ruqaa'];
 
+// انزلاق خلفية الفلتر: ease-out بلا تجاوز للهدف.
+const FILTER_PILL_TRANSITION = { duration: 0.22, ease: [0.22, 1, 0.36, 1] };
+
 export function InstructorsSection({ onRegisterWithTeacher }) {
   const { t } = useTranslation();
   const [active, setActive] = useState(null);
@@ -91,7 +94,11 @@ export function InstructorsSection({ onRegisterWithTeacher }) {
 
         {/* شريط الفلتر — الكل + الخطوط المتاحة */}
         <div className="mt-10 flex justify-center">
-          <div className="flex gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* layoutScroll: يُحتسب تمرير الشريط عند قياس موضع الخلفية المنزلقة */}
+          <motion.div
+            layoutScroll
+            className="isolate flex gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {filterOptions.map((opt) => {
               const isActive = filter === opt;
               const label = opt === 'all' ? t('teachers.filterAll') : t(`scripts.${opt}`);
@@ -99,21 +106,34 @@ export function InstructorsSection({ onRegisterWithTeacher }) {
                 <button
                   key={opt}
                   type="button"
+                  aria-pressed={isActive}
                   onClick={() => {
                     setFilter(opt);
                     scrollerRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
                   }}
-                  className={`whitespace-nowrap rounded-full px-5 py-2 text-sm font-extrabold transition-all duration-300 ${
+                  // لون النص الأبيض يتأخر حتى تصل الخلفية، ليبقى النص مقروءًا أثناء الانزلاق.
+                  className={`relative whitespace-nowrap rounded-full px-5 py-2 text-sm font-extrabold ${
                     isActive
-                      ? 'bg-flame-500 text-white shadow-flame'
-                      : 'bg-ink-900/5 dark:bg-ink-100/10 text-ink-700 dark:text-ink-200 hover:bg-ink-900/10 dark:hover:bg-ink-100/15'
+                      ? 'text-white transition-colors delay-75 duration-100'
+                      : 'bg-ink-900/5 dark:bg-ink-100/10 text-ink-700 dark:text-ink-200 hover:bg-ink-900/10 dark:hover:bg-ink-100/15 transition-[background-color] duration-300'
                   }`}
                 >
-                  {label}
+                  {isActive && (
+                    <motion.span
+                      aria-hidden
+                      layoutId="teachers-filter-pill"
+                      layoutDependency={filter}
+                      transition={FILTER_PILL_TRANSITION}
+                      // نصف ارتفاع الزر؛ قيمة inline ليصحّح framer الحواف أثناء التمدد.
+                      style={{ borderRadius: 18 }}
+                      className="absolute inset-0 bg-flame-500 shadow-flame"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
                 </button>
               );
             })}
-          </div>
+          </motion.div>
         </div>
 
         {/* الكاروسيل + الأسهم */}

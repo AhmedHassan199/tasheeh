@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { MotionConfig } from 'framer-motion';
 import App from './App.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import './i18n/index.js';
@@ -7,8 +8,10 @@ import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <ThemeProvider>
-      <App />
-    </ThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider>
+        <App />
+      </ThemeProvider>
+    </MotionConfig>
   </React.StrictMode>
 );

@@ -668,19 +668,29 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                           type="button"
                           onClick={() => submit()}
                           disabled={status === 'submitting' || locked || cooldownSec > 0}
+                          aria-busy={status === 'submitting'}
                           className="btn-flame disabled:opacity-70"
                         >
-                          {status === 'submitting' ? (
-                            <>
-                              <Loader2 size={16} className="animate-spin" />
-                              {t('common.submitting')}
-                            </>
-                          ) : (
-                            <>
+                          {/* النصّان فى خلية واحدة، فلا يتغير مقاس الزر بين الحالتين */}
+                          <span className="grid">
+                            <span
+                              className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2 ${
+                                status === 'submitting' ? 'invisible' : ''
+                              }`}
+                            >
                               <Sparkles size={16} />
                               {t('common.submit')}
-                            </>
-                          )}
+                            </span>
+                            <span
+                              className={`col-start-1 row-start-1 inline-flex items-center justify-center ${
+                                status === 'submitting' ? '' : 'invisible'
+                              }`}
+                            >
+                              {t('common.submitting')}
+                            </span>
+                          </span>
+                          {/* تقدّم غير محدّد: الخادم لا يعطى نسبة فعلية */}
+                          {status === 'submitting' && <span aria-hidden className="btn-progress" />}
                         </button>
                       ) : (
                         <button

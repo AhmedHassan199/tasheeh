@@ -219,6 +219,36 @@
   }
   .btn-flame:hover::after { transform: translateX(100%); }
 
+  /* ====== تقدّم غير محدّد على الحافة السفلية لزر الإرسال ====== */
+  .btn-progress {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 4px;
+    overflow: hidden;
+    background: rgba(245, 237, 224, 0.3);
+    pointer-events: none;
+  }
+  .btn-progress::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 40%;
+    background: #F5EDE0;
+    animation: btnProgressSweep 1.2s ease-in-out infinite;
+  }
+  [dir='rtl'] .btn-progress::before { animation-direction: reverse; }
+  /* بلا حركة: خطوط متقطعة ثابتة، لا شريط ممتلئ يوحى باكتمال */
+  @media (prefers-reduced-motion: reduce) {
+    .btn-progress::before {
+      width: 100%;
+      animation: none;
+      background: repeating-linear-gradient(90deg, #F5EDE0 0 6px, transparent 6px 12px);
+    }
+  }
+
   .btn-ghost {
     background: transparent;
     border: 1px solid var(--line-strong);
@@ -308,6 +338,11 @@
     background: linear-gradient(to top, var(--bg) 75%, transparent);
     backdrop-filter: blur(8px);
   }
+}
+
+@keyframes btnProgressSweep {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(250%); }
 }
 
 /* ════════════════════════════════════════════════════════
