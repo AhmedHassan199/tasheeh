@@ -10,12 +10,10 @@ import { TeacherAvatar } from './TeacherAvatar.jsx';
 import { TeacherModal } from './TeacherModal.jsx';
 import { Ornament } from './Ornament.jsx';
 import { RichText } from './RichText.jsx';
+import { GlidingMarker } from './GlidingMarker.jsx';
 
 // ترتيب عرض الخطوط فى الفلتر (ما هو متاح فقط يظهر)
 const SCRIPT_ORDER = ['naskh', 'thuluth', 'diwani', 'jali', 'ruqaa'];
-
-// انزلاق خلفية الفلتر: ease-out بلا تجاوز للهدف.
-const FILTER_PILL_TRANSITION = { duration: 0.22, ease: [0.22, 1, 0.36, 1] };
 
 export function InstructorsSection({ onRegisterWithTeacher }) {
   const { t } = useTranslation();
@@ -119,14 +117,11 @@ export function InstructorsSection({ onRegisterWithTeacher }) {
                   }`}
                 >
                   {isActive && (
-                    <motion.span
-                      aria-hidden
-                      layoutId="teachers-filter-pill"
-                      layoutDependency={filter}
-                      transition={FILTER_PILL_TRANSITION}
-                      // نصف ارتفاع الزر؛ قيمة inline ليصحّح framer الحواف أثناء التمدد.
-                      style={{ borderRadius: 18 }}
-                      className="absolute inset-0 bg-flame-500 shadow-flame"
+                    <GlidingMarker
+                      group="teachers-filter-pill"
+                      value={filter}
+                      radius={18}
+                      className="inset-0 bg-flame-500 shadow-flame"
                     />
                   )}
                   <span className="relative z-10">{label}</span>

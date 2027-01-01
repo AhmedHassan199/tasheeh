@@ -747,7 +747,7 @@ export const RegistrationForm = forwardRef(function RegistrationForm(_props, ref
                     <p className="mt-3 text-center text-xs text-ink-600/80 dark:text-ink-300/80">
                       {isAr ? (
                         <>
-                          بإرسالك للنموذج، فإنك توافق على{' '}
+                          بإرسالك النموذج فإنك توافق على{' '}
                           <a
                             href="/privacy"
                             target="_blank"

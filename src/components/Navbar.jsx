@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { Menu, X } from 'lucide-react';
 import { Logo } from './Logo.jsx';
+import { GlidingMarker } from './GlidingMarker.jsx';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { LanguageToggle } from './LanguageToggle.jsx';
 
@@ -62,6 +63,7 @@ export function Navbar() {
   return (
     <>
       <motion.header
+        layoutRoot
         initial={{ y: -40, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
@@ -102,11 +104,16 @@ export function Navbar() {
                     }`}
                   >
                     {t(`nav.${link.key}`)}
-                    <span
-                      className={`absolute inset-x-3 bottom-1 h-px bg-flame-500 transition-transform duration-300 ${
-                        active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'
-                      }`}
-                    />
+                    {active ? (
+                      <GlidingMarker
+                        group="navbar-underline"
+                        value={activeId}
+                        radius={0}
+                        className="inset-x-3 bottom-1 h-px bg-flame-500"
+                      />
+                    ) : (
+                      <span className="absolute inset-x-3 bottom-1 h-px bg-flame-500 transition-transform duration-300 scale-x-0 group-hover:scale-x-100" />
+                    )}
                   </a>
                 </li>
               );

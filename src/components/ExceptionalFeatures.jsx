@@ -10,6 +10,7 @@ import {
 import { Ornament } from './Ornament.jsx';
 import { RichText } from './RichText.jsx';
 import { ClickHint } from './ClickHint.jsx';
+import { GlidingMarker } from './GlidingMarker.jsx';
 import { useModalHistory } from '../hooks/useModalHistory.js';
 import { featurePreviews } from '../data/teachers.js';
 import { api } from '../lib/api.js';
@@ -86,28 +87,38 @@ export function ExceptionalFeatures() {
 
         {/* Tabs — horizontal scroll on mobile, wrap on desktop */}
         <div className="mt-12 -mx-5 px-5 lg:mx-0 lg:px-0">
-          <div className="flex gap-3 overflow-x-auto pb-2 lg:flex-wrap lg:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <motion.div
+            layoutScroll
+            className="isolate flex gap-3 overflow-x-auto pb-2 lg:flex-wrap lg:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {items.map((item) => {
               const Icon = item.icon;
-              const isActive = activeId === item.id;
+              const isActive = active.id === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActiveId(item.id)}
                   aria-pressed={isActive}
-                  className={`group shrink-0 flex items-center gap-2.5 rounded-full border px-4 py-2.5 text-sm font-bold whitespace-nowrap transition-all ${
+                  className={`group relative shrink-0 flex items-center gap-2.5 rounded-full border px-4 py-2.5 text-sm font-bold whitespace-nowrap ${
                     isActive
-                      ? 'border-flame-500 bg-flame-500 text-white shadow-flame'
-                      : 'border-ink-900/10 dark:border-ink-100/15 bg-paper/70 dark:bg-[#150B07]/70 text-ink-700 dark:text-ink-200 hover:border-flame-500/40 hover:text-flame-500'
+                      ? 'border-transparent text-white transition-colors delay-75 duration-100'
+                      : 'transition-colors border-ink-900/10 dark:border-ink-100/15 bg-paper/70 dark:bg-[#150B07]/70 text-ink-700 dark:text-ink-200 hover:border-flame-500/40 hover:text-flame-500'
                   }`}
                 >
-                  <Icon size={16} />
-                  <span>{item.title}</span>
+                  {isActive && (
+                    <GlidingMarker
+                      group="features-tab-pill"
+                      value={active.id}
+                      className="-inset-px bg-flame-500 shadow-flame"
+                    />
+                  )}
+                  <Icon size={16} className="relative z-10" />
+                  <span className="relative z-10">{item.title}</span>
                 </button>
               );
             })}
-          </div>
+          </motion.div>
         </div>
 
         {/* Active item body + dynamic preview */}
@@ -187,6 +198,7 @@ function FeaturePopup({ open, items, activeId, onChange, onClose }) {
     <AnimatePresence>
       {open && (
         <motion.div
+          layoutRoot
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -279,27 +291,38 @@ function FeaturePopup({ open, items, activeId, onChange, onClose }) {
 
             {/* Tab strip — switch between features without closing */}
             <div className="border-t border-ink-900/10 dark:border-ink-100/10 bg-paper/95 dark:bg-[#120A05]/95 backdrop-blur-md p-3 sm:p-4">
-              <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <motion.div
+                layoutScroll
+                className="isolate flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
                 {items.map((item) => {
                   const Icon = item.icon;
-                  const isActive = activeId === item.id;
+                  const isActive = active.id === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => onChange(item.id)}
-                      className={`shrink-0 flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-bold whitespace-nowrap transition-all ${
+                      aria-pressed={isActive}
+                      className={`relative shrink-0 flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-bold whitespace-nowrap ${
                         isActive
-                          ? 'border-flame-500 bg-flame-500 text-white'
-                          : 'border-ink-900/10 dark:border-ink-100/15 text-ink-700 dark:text-ink-200 hover:border-flame-500/40 hover:text-flame-500'
+                          ? 'border-transparent text-white transition-colors delay-75 duration-100'
+                          : 'transition-colors border-ink-900/10 dark:border-ink-100/15 text-ink-700 dark:text-ink-200 hover:border-flame-500/40 hover:text-flame-500'
                       }`}
                     >
-                      <Icon size={13} />
-                      <span>{item.title}</span>
+                      {isActive && (
+                        <GlidingMarker
+                          group="features-popup-pill"
+                          value={active.id}
+                          className="-inset-px bg-flame-500"
+                        />
+                      )}
+                      <Icon size={13} className="relative z-10" />
+                      <span className="relative z-10">{item.title}</span>
                     </button>
                   );
                 })}
-              </div>
+              </motion.div>
             </div>
           </motion.div>
         </motion.div>
